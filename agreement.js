@@ -1,0 +1,552 @@
+/* Silverback client agreement: read, tick, sign, PDF, send.
+   Standalone page. It shares nothing with the audit form's script.js. */
+
+const CONFIG = {
+    version: '2.1',
+    effective: '21 May 2026',
+    // Zapier catch hook that files the signed agreement. Empty = test mode, nothing is sent.
+    hookUrl: '',
+    // Where the client goes next. Empty = no Continue button yet.
+    nextUrl: ''
+};
+
+const SIGNUP_KEY = 'spc-signup';
+
+const el = id => document.getElementById(id);
+let unlocked = false;
+let submitting = false;
+let lastRecord = null;
+let sendAttempts = 0;
+
+/* ---------- Signature pad ---------- */
+
+const pad = {
+    canvas: null,
+    ctx: null,
+    strokes: [],      // each stroke: array of {x, y} as fractions of the box
+    current: null,
+
+    init(canvas) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext('2d');
+        this.resize();
+        canvas.addEventListener('pointerdown', e => this.down(e));
+        canvas.addEventListener('pointermove', e => this.move(e));
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(t =>
+            canvas.addEventListener(t, e => this.up(e)));
+        let lastWidth = canvas.clientWidth;
+        window.addEventListener('resize', () => {
+            // Phones fire resize when the keyboard opens; only redraw if the width changed.
+            if (canvas.clientWidth !== lastWidth) {
+                lastWidth = canvas.clientWidth;
+                this.resize();
+            }
+        });
+    },
+
+    resize() {
+        const dpr = window.devicePixelRatio || 1;
+        const w = this.canvas.clientWidth || 300;
+        const h = this.canvas.clientHeight || 170;
+        this.canvas.width = Math.round(w * dpr);
+        this.canvas.height = Math.round(h * dpr);
+        this.redraw(this.ctx, this.canvas.width, this.canvas.height, 2.2 * dpr);
+    },
+
+    point(e) {
+        const r = this.canvas.getBoundingClientRect();
+        return {
+            x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+            y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
+        };
+    },
+
+    down(e) {
+        if (el('signBlock').disabled) return;
+        e.preventDefault();
+        try { this.canvas.setPointerCapture(e.pointerId); } catch (err) {}
+        this.current = [this.point(e)];
+        this.strokes.push(this.current);
+    },
+
+    move(e) {
+        if (!this.current) return;
+        e.preventDefault();
+        this.current.push(this.point(e));
+        this.redraw(this.ctx, this.canvas.width, this.canvas.height,
+            2.2 * (window.devicePixelRatio || 1));
+    },
+
+    up(e) {
+        if (!this.current) return;
+        this.current = null;
+        refreshAccept();
+    },
+
+    clear() {
+        this.strokes = [];
+        this.current = null;
+        this.redraw(this.ctx, this.canvas.width, this.canvas.height, 2);
+        refreshAccept();
+    },
+
+    redraw(ctx, w, h, lineWidth) {
+        ctx.clearRect(0, 0, w, h);
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#111827';
+        ctx.fillStyle = '#111827';
+        this.strokes.forEach(stroke => {
+            if (stroke.length === 1) {
+                ctx.beginPath();
+                ctx.arc(stroke[0].x * w, stroke[0].y * h, lineWidth / 2, 0, Math.PI * 2);
+                ctx.fill();
+                return;
+            }
+            ctx.beginPath();
+            ctx.moveTo(stroke[0].x * w, stroke[0].y * h);
+            for (let i = 1; i < stroke.length; i++) {
+                ctx.lineTo(stroke[i].x * w, stroke[i].y * h);
+            }
+            ctx.stroke();
+        });
+    },
+
+    /* A dot or a tap is not a signature: require some real drawn length. */
+    hasInk() {
+        let length = 0;
+        this.strokes.forEach(stroke => {
+            for (let i = 1; i < stroke.length; i++) {
+                length += Math.hypot(stroke[i].x - stroke[i - 1].x, stroke[i].y - stroke[i - 1].y);
+            }
+        });
+        return length > 0.35;
+    },
+
+    /* White-backed PNG at a fixed size, so the PDF looks the same from any device. */
+    toPng() {
+        const out = document.createElement('canvas');
+        const ratio = (this.canvas.clientHeight || 170) / (this.canvas.clientWidth || 300);
+        out.width = 900;
+        out.height = Math.round(900 * ratio);
+        const ctx = out.getContext('2d');
+        this.redraw(ctx, out.width, out.height, 4);
+        // redraw clears to transparent, so paint white underneath
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, out.width, out.height);
+        ctx.globalCompositeOperation = 'source-over';
+        return { dataUrl: out.toDataURL('image/png'), ratio: out.height / out.width };
+    }
+};
+
+/* ---------- Unlock once the agreement has been read to the end ---------- */
+
+function unlock() {
+    if (unlocked) return;
+    unlocked = true;
+    const block = el('signBlock');
+    block.disabled = false;
+    block.classList.remove('locked');
+    el('scrollHint').textContent = 'Thanks. Tick both boxes and sign below.';
+    refreshAccept();
+}
+
+function watchScroll() {
+    const box = el('agreementText');
+    const check = () => {
+        if (box.scrollTop + box.clientHeight >= box.scrollHeight - 24) unlock();
+    };
+    box.addEventListener('scroll', check, { passive: true });
+    check();
+}
+
+/* ---------- Form state ---------- */
+
+function validEmail(value) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
+}
+
+function formProblem() {
+    if (el('fullName').value.trim().length < 3) return 'Enter your full name.';
+    if (!validEmail(el('email').value)) return 'Enter a valid email address.';
+    if (!unlocked) return 'Read to the end of the agreement first.';
+    if (!el('tickAgree').checked || !el('tickLifestyle').checked) return 'Tick both boxes.';
+    if (!pad.hasInk()) return 'Draw your signature in the box.';
+    return '';
+}
+
+function refreshAccept() {
+    el('acceptBtn').disabled = submitting || formProblem() !== '';
+    if (!formProblem()) showError('');
+}
+
+function showError(message) {
+    const box = el('formError');
+    box.textContent = message;
+    box.hidden = !message;
+}
+
+/* ---------- Record ---------- */
+
+async function sha256Hex(text) {
+    try {
+        const bytes = new TextEncoder().encode(text);
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (err) {
+        return 'unavailable';
+    }
+}
+
+async function lookupIp() {
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        const res = await fetch('https://api.ipify.org?format=json', { signal: controller.signal });
+        clearTimeout(timer);
+        const data = await res.json();
+        return data.ip || 'unavailable';
+    } catch (err) {
+        return 'unavailable';
+    }
+}
+
+function agreementPlainText() {
+    return el('agreementText').innerText.replace(/\s+/g, ' ').trim();
+}
+
+function makeRef(date) {
+    const stamp = date.toISOString().slice(0, 10).replace(/-/g, '');
+    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let tail = '';
+    const random = new Uint8Array(4);
+    crypto.getRandomValues(random);
+    random.forEach(n => { tail += letters[n % letters.length]; });
+    return `SPC-${stamp}-${tail}`;
+}
+
+/* ---------- PDF ---------- */
+
+/* The built-in PDF fonts only cover basic Latin, so swap typographic marks for plain ones. */
+function pdfSafe(text) {
+    return text
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/[\u201C\u201D]/g, '"')
+        .replace(/\s*[\u2013\u2014]\s*/g, ' - ')
+        .replace(/\u2026/g, '...')
+        .replace(/\u00A0/g, ' ')
+        .replace(/[^\x09\x0A\x20-\x7E\u00A1-\u00FF]/g, '');
+}
+
+/* Turn an element into runs of {text, bold}, keeping <strong> emphasis. */
+function runsOf(node, bold, out) {
+    node.childNodes.forEach(child => {
+        if (child.nodeType === Node.TEXT_NODE) {
+            if (child.textContent) out.push({ text: child.textContent, bold: bold });
+        } else if (child.nodeType === Node.ELEMENT_NODE) {
+            const isBold = bold || /^(STRONG|B)$/.test(child.tagName);
+            runsOf(child, isBold, out);
+        }
+    });
+    return out;
+}
+
+function buildPdf(record, signature) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const left = 18, right = 18, top = 20, bottom = 20;
+    const width = pageW - left - right;
+    let y = top;
+
+    const need = space => {
+        if (y + space > pageH - bottom) {
+            doc.addPage();
+            y = top;
+        }
+    };
+
+    const plain = (text, size, bold, gapAfter, indent) => {
+        doc.setFont('helvetica', bold ? 'bold' : 'normal');
+        doc.setFontSize(size);
+        const lineH = size * 0.3528 * 1.38;
+        const lines = doc.splitTextToSize(pdfSafe(text), width - (indent || 0));
+        lines.forEach(line => {
+            need(lineH);
+            doc.text(line, left + (indent || 0), y + lineH * 0.78);
+            y += lineH;
+        });
+        y += gapAfter || 0;
+    };
+
+    /* Word-wrap mixed bold and normal runs. */
+    const rich = (runs, size, gapAfter, indent, bullet) => {
+        const lineH = size * 0.3528 * 1.38;
+        const x0 = left + (indent || 0);
+        const maxW = width - (indent || 0);
+        const words = [];
+        runs.forEach(run => {
+            pdfSafe(run.text).split(/(\s+)/).forEach(piece => {
+                if (piece === '') return;
+                words.push({ text: /^\s+$/.test(piece) ? ' ' : piece, bold: run.bold });
+            });
+        });
+        doc.setFontSize(size);
+        const measure = w => {
+            doc.setFont('helvetica', w.bold ? 'bold' : 'normal');
+            return doc.getTextWidth(w.text);
+        };
+        let line = [], lineW = 0, first = true;
+        const flush = () => {
+            while (line.length && line[line.length - 1].text === ' ') line.pop();
+            if (!line.length) return;
+            need(lineH);
+            if (first && bullet) {
+                doc.setFont('helvetica', 'normal');
+                doc.text('-', x0 - 4, y + lineH * 0.78);
+            }
+            // Draw each same-weight stretch as one string so spacing stays even.
+            const segments = [];
+            line.forEach(w => {
+                const last = segments[segments.length - 1];
+                if (last && last.bold === w.bold) last.text += w.text;
+                else segments.push({ text: w.text, bold: w.bold });
+            });
+            let x = x0;
+            segments.forEach(seg => {
+                doc.setFont('helvetica', seg.bold ? 'bold' : 'normal');
+                doc.text(seg.text, x, y + lineH * 0.78);
+                x += doc.getTextWidth(seg.text);
+            });
+            y += lineH;
+            first = false;
+            line = [];
+            lineW = 0;
+        };
+        words.forEach(w => {
+            if (w.text === ' ' && !line.length) return;
+            const wW = measure(w);
+            if (lineW + wW > maxW && w.text !== ' ') flush();
+            if (w.text === ' ' && !line.length) return;
+            line.push(w);
+            lineW += wW;
+        });
+        flush();
+        y += gapAfter || 0;
+    };
+
+    // Header
+    plain('Silverback Performance Coaching LLC', 16, true, 1);
+    plain('Client Agreement', 13, true, 1);
+    plain(`Version ${record.version}, effective from ${record.effective}`, 10, false, 2);
+    plain(`Client: ${record.fullName} (${record.email})`, 10, false, 0);
+    plain(`Reference: ${record.clientRef}`, 10, false, 5);
+
+    // Body, straight from what the client read on screen
+    Array.from(el('agreementText').children).forEach(node => {
+        if (node.classList.contains('end-marker')) return;
+        if (node.tagName === 'H4') {
+            const major = node.classList.contains('major');
+            y += major ? 4 : 2;
+            need(14);
+            plain(node.textContent, major ? 13 : 11, true, 1.5);
+        } else if (node.tagName === 'P') {
+            rich(runsOf(node, false, []), 10, 2.4);
+        } else if (node.tagName === 'UL') {
+            Array.from(node.children).forEach(li => rich(runsOf(li, false, []), 10, 1.2, 6, true));
+            y += 1.4;
+        }
+    });
+
+    // Acceptance block, kept together on one page
+    const sigW = 70;
+    const sigH = sigW * signature.ratio;
+    doc.addPage();
+    y = top;
+    plain('Acceptance', 13, true, 3);
+    plain('The Client confirmed both statements below by ticking each box:', 10, false, 2);
+    plain(`[x] ${record.tickAgreeText}`, 10, false, 2, 2);
+    plain(`[x] ${record.tickLifestyleText}`, 10, false, 5, 2);
+    plain('Signature', 10, true, 1);
+    need(sigH + 4);
+    doc.addImage(signature.dataUrl, 'PNG', left, y, sigW, sigH);
+    doc.setDrawColor(150);
+    doc.rect(left, y, sigW, sigH);
+    y += sigH + 4;
+    plain(`Signed electronically by ${record.fullName} (${record.email})`, 10, true, 1);
+    plain(`Date and time: ${record.acceptedAtLondon} (UK time); ${record.acceptedAtUtc} (UTC)`, 10, false, 1);
+    plain(`IP address: ${record.ip}`, 10, false, 1);
+    plain(`Device: ${record.userAgent}`, 9, false, 1);
+    plain(`Agreement version: ${record.version}`, 10, false, 1);
+    plain(`Agreement text fingerprint (SHA-256): ${record.textHash}`, 9, false, 1);
+    plain(`Reference: ${record.clientRef}`, 10, false, 4);
+    plain('This record was created at the moment of acceptance, in accordance with Section 23 (Electronic Signatures).', 9, false, 0);
+
+    // Footers
+    const pages = doc.getNumberOfPages();
+    for (let p = 1; p <= pages; p++) {
+        doc.setPage(p);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(110);
+        doc.text(pdfSafe(`Silverback Client Agreement v${record.version} | ${record.fullName} | ${record.clientRef}`), left, pageH - 10);
+        doc.text(`Page ${p} of ${pages}`, pageW - right, pageH - 10, { align: 'right' });
+        doc.setTextColor(0);
+    }
+
+    // One render only, so the copy the client downloads is byte-for-byte the copy that is filed.
+    const dataUri = doc.output('datauristring');
+    const base64 = dataUri.slice(dataUri.indexOf('base64,') + 7);
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return {
+        base64: base64,
+        blob: new Blob([bytes], { type: 'application/pdf' }),
+        pages: pages
+    };
+}
+
+/* ---------- Send ---------- */
+
+async function sendRecord(record) {
+    if (!CONFIG.hookUrl) return { ok: true, testMode: true };
+    // No custom headers: keeps this a simple request that Zapier's hooks accept from a browser.
+    const res = await fetch(CONFIG.hookUrl, { method: 'POST', body: JSON.stringify(record) });
+    if (!res.ok) throw new Error('Hook returned ' + res.status);
+    return { ok: true, testMode: false };
+}
+
+function showDone(record, pdf, result) {
+    el('signView').hidden = true;
+    el('doneView').hidden = false;
+    window.scrollTo({ top: 0 });
+    el('doneLine').textContent = `Thanks, ${record.firstName}. Your agreement is signed.`;
+    const link = el('downloadPdf');
+    link.href = URL.createObjectURL(pdf.blob);
+    link.download = record.pdfFileName;
+
+    const emailLine = el('doneEmailLine');
+    const retry = el('retryBox');
+    if (result && result.ok && !result.testMode) {
+        emailLine.textContent = `A copy is on its way to ${record.email}.`;
+        retry.hidden = true;
+        if (CONFIG.nextUrl) {
+            const next = el('continueBtn');
+            next.href = CONFIG.nextUrl;
+            next.hidden = false;
+        }
+    } else if (result && result.testMode) {
+        emailLine.textContent = 'Test mode: nothing has been sent. Download your copy to check it.';
+        retry.hidden = true;
+    } else {
+        emailLine.textContent = '';
+        retry.hidden = false;
+        el('retryText').textContent = sendAttempts < 2
+            ? 'Your signature is saved on this page but could not be sent. Check your connection and try again.'
+            : 'Still not sending. Download your copy with the button above and message Tom on WhatsApp so he can file it.';
+    }
+}
+
+async function trySend(record, pdf) {
+    sendAttempts++;
+    let result = null;
+    try {
+        result = await sendRecord(record);
+    } catch (err) {
+        result = null;
+    }
+    showDone(record, pdf, result);
+}
+
+async function onSubmit(event) {
+    event.preventDefault();
+    if (submitting) return;
+    const problem = formProblem();
+    if (problem) {
+        showError(problem);
+        return;
+    }
+    submitting = true;
+    const btn = el('acceptBtn');
+    btn.disabled = true;
+    btn.textContent = 'Signing...';
+
+    try {
+        const now = new Date();
+        const fullName = el('fullName').value.trim().replace(/\s+/g, ' ');
+        const parts = fullName.split(' ');
+        const firstName = parts[0];
+        const surname = parts.slice(1).join(' ');
+        const [ip, textHash] = await Promise.all([lookupIp(), sha256Hex(agreementPlainText())]);
+        const signature = pad.toPng();
+        const day = now.toISOString().slice(0, 10);
+
+        const record = {
+            type: 'agreement',
+            clientRef: makeRef(now),
+            fullName: fullName,
+            firstName: firstName,
+            surname: surname,
+            email: el('email').value.trim().toLowerCase(),
+            acceptedAtUtc: now.toISOString(),
+            acceptedAtLondon: now.toLocaleString('en-GB', {
+                timeZone: 'Europe/London', day: 'numeric', month: 'long', year: 'numeric',
+                hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+            }),
+            version: CONFIG.version,
+            effective: CONFIG.effective,
+            tickAgreeText: el('tickAgreeText').textContent.trim(),
+            tickLifestyleText: el('tickLifestyleText').textContent.trim(),
+            ip: ip,
+            userAgent: navigator.userAgent,
+            textHash: textHash,
+            page: location.origin + location.pathname
+        };
+        record.pdfFileName = `Agreement v${CONFIG.version} - ${[surname, firstName].filter(Boolean).join(' ')} - ${day}.pdf`;
+
+        const pdf = buildPdf(record, signature);
+        record.pdfPages = pdf.pages;
+        record.signaturePng = signature.dataUrl;
+        record.pdfBase64 = pdf.base64;
+        lastRecord = { record: record, pdf: pdf };
+
+        try {
+            localStorage.setItem(SIGNUP_KEY, JSON.stringify({
+                clientRef: record.clientRef, fullName: fullName, email: record.email, signedAt: record.acceptedAtUtc
+            }));
+        } catch (err) {}
+
+        await trySend(record, pdf);
+    } catch (err) {
+        submitting = false;
+        btn.textContent = 'Accept Agreement';
+        refreshAccept();
+        showError('Something went wrong creating your signed copy. Please try again.');
+        if (window.console) console.error(err);
+    }
+}
+
+/* ---------- Start ---------- */
+
+document.addEventListener('DOMContentLoaded', () => {
+    el('verLabel').textContent = CONFIG.version;
+    el('effLabel').textContent = CONFIG.effective;
+    pad.init(el('sigPad'));
+    watchScroll();
+
+    ['fullName', 'email'].forEach(id => el(id).addEventListener('input', refreshAccept));
+    ['tickAgree', 'tickLifestyle'].forEach(id => el(id).addEventListener('change', refreshAccept));
+    el('sigClear').addEventListener('click', () => pad.clear());
+    el('agreementForm').addEventListener('submit', onSubmit);
+    el('retryBtn').addEventListener('click', async () => {
+        if (!lastRecord) return;
+        el('retryBtn').disabled = true;
+        await trySend(lastRecord.record, lastRecord.pdf);
+        el('retryBtn').disabled = false;
+    });
+    refreshAccept();
+});
