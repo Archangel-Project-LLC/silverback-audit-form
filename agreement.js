@@ -7,9 +7,12 @@ const CONFIG = {
     // Zapier catch hook that emails the signed agreement. Empty = test mode, nothing is sent.
     hookUrl: '',
     // Stripe pricing table shown after signing, where the client picks monthly or quarterly.
-    // Both values come from the embed code Stripe gives for the table (they are public).
-    // Empty = no payment step is shown.
-    pricingTable: { id: '', key: '' }
+    // This is the same table as team-silverback.com/get-started; both values are public and
+    // come from its embed code. Empty = no payment step is shown.
+    pricingTable: {
+        id: 'prctbl_1Siu5gDV2qX76RYWQlPaLXxe',
+        key: 'pk_live_51QSn5jDV2qX76RYWbMkzm62Onda1mNsTGqmOHSz15jQPhr9oa4qzCVRY19HmIJN0EwSk4m5482qxwYsvQ3SXafOT00y6XOc9PT'
+    }
 };
 
 const SIGNUP_KEY = 'spc-signup';
