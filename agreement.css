@@ -193,6 +193,24 @@ a.btn {
     margin: 28px 0 0;
 }
 
+/* Shown inside a frame on the website: no page background or card, the website supplies them. */
+html.embed,
+html.embed body {
+    background: transparent;
+}
+
+html.embed body {
+    padding: 0;
+}
+
+html.embed .container {
+    max-width: none;
+    padding: 4px;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+}
+
 [hidden] {
     display: none !important;
 }

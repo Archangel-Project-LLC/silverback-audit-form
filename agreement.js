@@ -13,6 +13,8 @@ const CONFIG = {
 };
 
 const SIGNUP_KEY = 'spc-signup';
+// True when this page is shown inside a frame on the website (agreement.html?embed=1).
+const EMBEDDED = new URLSearchParams(location.search).get('embed') === '1' && window.top !== window.self;
 const FORWARD_MS = 0;   // no added wait: leave for payment as soon as the signed copy has been sent
 
 const el = id => document.getElementById(id);
@@ -511,10 +513,11 @@ async function sendRecord(record) {
 // Leaves for the payment page. Uses the top window so it still works if this page is
 // shown inside a frame on the website.
 function goToPayment() {
+    // Setting href is the one way a framed page may move the whole window to another site.
     try {
-        window.top.location.assign(CONFIG.payUrl);
+        window.top.location.href = CONFIG.payUrl;
     } catch (err) {
-        window.location.assign(CONFIG.payUrl);
+        window.location.href = CONFIG.payUrl;
     }
 }
 
@@ -522,6 +525,9 @@ function showDone(record, pdf, result) {
     el('signView').hidden = true;
     el('doneView').hidden = false;
     window.scrollTo({ top: 0 });
+    if (EMBEDDED) {
+        try { window.parent.postMessage({ type: 'spc-agreement-done' }, '*'); } catch (err) {}
+    }
     el('doneLine').textContent = `Thanks, ${record.firstName}. Your agreement is signed.`;
 
     const sent = !!(result && result.ok && !result.testMode);
@@ -643,6 +649,18 @@ async function onSubmit(event) {
 document.addEventListener('DOMContentLoaded', () => {
     el('verLabel').textContent = CONFIG.version;
     el('effLabel').textContent = CONFIG.effective;
+    if (EMBEDDED) {
+        document.documentElement.classList.add('embed');
+        // Tell the website how tall this page is, so the frame fits it with no inner scrollbar.
+        const report = () => {
+            try {
+                window.parent.postMessage({ type: 'spc-agreement-height', height: document.documentElement.scrollHeight }, '*');
+            } catch (err) {}
+        };
+        if (window.ResizeObserver) new ResizeObserver(report).observe(document.body);
+        window.addEventListener('load', report);
+        report();
+    }
     pad.init(el('sigPad'));
     startIpLookup();
     watchScroll();
