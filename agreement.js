@@ -13,7 +13,7 @@ const CONFIG = {
 };
 
 const SIGNUP_KEY = 'spc-signup';
-const FORWARD_MS = 1800;
+const FORWARD_MS = 0;   // no added wait: leave for payment as soon as the signed copy has been sent
 
 const el = id => document.getElementById(id);
 let unlocked = false;
