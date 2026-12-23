@@ -4,8 +4,9 @@
 const CONFIG = {
     version: '2.1',
     effective: '21 May 2026',
-    // Zapier catch hook that emails the signed agreement. Empty = test mode, nothing is sent.
-    hookUrl: '',
+    // Zapier catch hook (workflow "SPC Sign-up: agreement signed") that emails the signed
+    // agreement to the client and to Tom. Empty = test mode, nothing is sent.
+    hookUrl: 'https://hooks.zapier.com/hooks/catch/11053045/CVzEYVsD9kWLQNF1D/',
     // Stripe pricing table shown after signing, where the client picks monthly or quarterly.
     // This is the same table as team-silverback.com/get-started; both values are public and
     // come from its embed code. Empty = no payment step is shown.
