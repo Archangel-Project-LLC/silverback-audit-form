@@ -6,14 +6,14 @@ const CONFIG = {
     effective: '21 May 2026',
     // Zapier catch hook that emails the signed agreement. Empty = test mode, nothing is sent.
     hookUrl: '',
-    // Stripe checkout for each plan. The plan comes from the link the client is sent,
-    // e.g. agreement.html?plan=core. A plan with no link here shows no payment button.
-    payLinks: {}
+    // What the client can pick after signing. An option with no Stripe link is not shown.
+    payOptions: [
+        { name: 'Monthly', price: '\u00a3197', period: 'a month', url: '' },
+        { name: 'Quarterly', price: '\u00a3547', period: 'every 3 months', url: '' }
+    ]
 };
 
 const SIGNUP_KEY = 'spc-signup';
-const PLAN = (new URLSearchParams(location.search).get('plan') || '').trim().toLowerCase();
-const FORWARD_MS = 1800;
 
 const el = id => document.getElementById(id);
 let unlocked = false;
@@ -153,7 +153,7 @@ function unlock() {
     const block = el('signBlock');
     block.disabled = false;
     block.classList.remove('locked');
-    el('scrollHint').textContent = 'Thanks. Tick both boxes and sign below.';
+    el('scrollHint').textContent = 'Thanks. Complete the section below and sign.';
     refreshAccept();
 }
 
@@ -173,10 +173,10 @@ function validEmail(value) {
 }
 
 function formProblem() {
+    if (!unlocked) return 'Read to the end of the agreement first.';
     if (el('fullName').value.trim().length < 3) return 'Enter your full name.';
     if (!validEmail(el('email').value)) return 'Enter a valid email address.';
-    if (!unlocked) return 'Read to the end of the agreement first.';
-    if (!el('tickAgree').checked || !el('tickLifestyle').checked) return 'Tick both boxes.';
+    if (!el('tickAgree').checked) return 'Tick the box to agree.';
     if (!pad.hasInk()) return 'Draw your signature in the box.';
     return '';
 }
@@ -371,9 +371,8 @@ function buildPdf(record, signature) {
     doc.addPage();
     y = top;
     plain('Acceptance', 13, true, 3);
-    plain('The Client confirmed both statements below by ticking each box:', 10, false, 2);
-    plain(`[x] ${record.tickAgreeText}`, 10, false, 2, 2);
-    plain(`[x] ${record.tickLifestyleText}`, 10, false, 5, 2);
+    plain('The Client confirmed the statement below by ticking the box:', 10, false, 2);
+    plain(`[x] ${record.tickAgreeText}`, 10, false, 5, 2);
     plain('Signature', 10, true, 1);
     need(sigH + 4);
     doc.addImage(signature.dataUrl, 'PNG', left, y, sigW, sigH);
@@ -424,14 +423,30 @@ async function sendRecord(record) {
     return { ok: true, testMode: false };
 }
 
-// Stripe checkout for this client's plan, with their email filled in and the
+// Stripe checkout for one payment option, with the client's email filled in and the
 // agreement reference attached so the payment can be matched to the signature.
-function payUrlFor(record) {
-    const base = Object.prototype.hasOwnProperty.call(CONFIG.payLinks, PLAN) ? CONFIG.payLinks[PLAN] : '';
-    if (!base) return '';
-    return base + (base.includes('?') ? '&' : '?') +
+function payUrlFor(option, record) {
+    return option.url + (option.url.includes('?') ? '&' : '?') +
         'prefilled_email=' + encodeURIComponent(record.email) +
         '&client_reference_id=' + encodeURIComponent(record.clientRef);
+}
+
+function showPayOptions(record, options) {
+    const list = el('payOptions');
+    list.textContent = '';
+    options.forEach(option => {
+        const card = document.createElement('a');
+        card.className = 'pay-card';
+        card.href = payUrlFor(option, record);
+        card.target = '_top';   // leave the frame if this page is embedded in the website
+        [['pay-name', option.name], ['pay-price', option.price], ['pay-period', option.period]].forEach(([cls, text]) => {
+            const span = document.createElement('span');
+            span.className = cls;
+            span.textContent = text;
+            card.appendChild(span);
+        });
+        list.appendChild(card);
+    });
 }
 
 function showDone(record, pdf, result) {
@@ -444,7 +459,7 @@ function showDone(record, pdf, result) {
     const testMode = !!(result && result.testMode);
     const failed = !sent && !testMode;
     const givenUp = failed && sendAttempts >= 2;
-    const payUrl = payUrlFor(record);
+    const options = CONFIG.payOptions.filter(option => option.url);
 
     // The emailed PDF is the client's copy. The download is only for tests and failed sends.
     const download = el('downloadPdf');
@@ -453,17 +468,16 @@ function showDone(record, pdf, result) {
     download.download = record.pdfFileName;
     download.hidden = sent || (failed && !givenUp);
 
-    const next = el('continueBtn');
-    if (payUrl) next.href = payUrl;
-    next.hidden = !payUrl || (failed && !givenUp);
+    // Payment waits until the signed copy has been sent, or sending has been given up on.
+    const canPay = options.length > 0 && (!failed || givenUp);
+    if (canPay) showPayOptions(record, options);
+    el('payBlock').hidden = !canPay;
 
     const emailLine = el('doneEmailLine');
-    const retry = el('retryBox');
-    retry.hidden = !failed;
+    el('retryBox').hidden = !failed;
     if (sent) {
-        emailLine.textContent = `A copy is on its way to ${record.email}. ` +
-            (payUrl ? 'Taking you to payment now.' : 'Tom will send your payment link.');
-        if (payUrl) setTimeout(() => location.assign(payUrl), FORWARD_MS);
+        emailLine.textContent = `A copy is on its way to ${record.email}.` +
+            (options.length ? '' : ' Tom will send your payment link.');
     } else if (testMode) {
         emailLine.textContent = 'Test mode: nothing has been sent. Download your copy to check it.';
     } else {
@@ -471,7 +485,7 @@ function showDone(record, pdf, result) {
         el('retryText').textContent = !givenUp
             ? 'Your signature is saved on this page but could not be sent. Check your connection and try again.'
             : 'Still not sending. Download your copy and send it to Tom on WhatsApp' +
-              (payUrl ? ', then continue to payment.' : '.');
+              (options.length ? ', then choose how you pay.' : '.');
     }
 }
 
@@ -524,12 +538,10 @@ async function onSubmit(event) {
             version: CONFIG.version,
             effective: CONFIG.effective,
             tickAgreeText: el('tickAgreeText').textContent.trim(),
-            tickLifestyleText: el('tickLifestyleText').textContent.trim(),
             ip: ip,
             userAgent: navigator.userAgent,
             textHash: textHash,
-            page: location.origin + location.pathname,
-            plan: PLAN
+            page: location.origin + location.pathname
         };
         record.pdfFileName = `Agreement v${CONFIG.version} - ${[surname, firstName].filter(Boolean).join(' ')} - ${day}.pdf`;
 
@@ -541,8 +553,7 @@ async function onSubmit(event) {
 
         try {
             localStorage.setItem(SIGNUP_KEY, JSON.stringify({
-                clientRef: record.clientRef, fullName: fullName, email: record.email,
-                signedAt: record.acceptedAtUtc, plan: PLAN
+                clientRef: record.clientRef, fullName: fullName, email: record.email, signedAt: record.acceptedAtUtc
             }));
         } catch (err) {}
 
@@ -565,7 +576,7 @@ document.addEventListener('DOMContentLoaded', () => {
     watchScroll();
 
     ['fullName', 'email'].forEach(id => el(id).addEventListener('input', refreshAccept));
-    ['tickAgree', 'tickLifestyle'].forEach(id => el(id).addEventListener('change', refreshAccept));
+    el('tickAgree').addEventListener('change', refreshAccept);
     el('sigClear').addEventListener('click', () => pad.clear());
     el('agreementForm').addEventListener('submit', onSubmit);
     el('retryBtn').addEventListener('click', async () => {

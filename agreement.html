@@ -14,20 +14,9 @@
         <!-- STEP A: READ AND SIGN -->
         <div id="signView">
             <h2>Client Agreement</h2>
-            <p class="lede">Silverback Performance Coaching. Version <span id="verLabel"></span>, effective from <span id="effLabel"></span>.</p>
 
             <form id="agreementForm" novalidate>
-                <div class="form-group">
-                    <label for="fullName">Full Name*</label>
-                    <input type="text" id="fullName" name="fullName" autocomplete="name" required>
-                </div>
-                <div class="form-group">
-                    <label for="email">Email Address*</label>
-                    <input type="email" id="email" name="email" autocomplete="email" inputmode="email" required>
-                </div>
-
-                <h3>The agreement</h3>
-                <p class="hint" id="scrollHint">Read to the end of the agreement to unlock the boxes below.</p>
+                <p class="hint" id="scrollHint">Read to the end of the agreement to unlock the section below.</p>
 
                 <div id="agreementText" class="agreement-box" tabindex="0">
 
@@ -184,13 +173,18 @@
                 </div>
 
                 <fieldset id="signBlock" class="locked" disabled>
+                    <div class="form-group">
+                        <label for="fullName">Full Name*</label>
+                        <input type="text" id="fullName" name="fullName" autocomplete="name" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="email">Email Address*</label>
+                        <input type="email" id="email" name="email" autocomplete="email" inputmode="email" required>
+                    </div>
+
                     <div class="tick-row">
                         <input type="checkbox" id="tickAgree" name="tickAgree">
-                        <label for="tickAgree" id="tickAgreeText">I have read and agree to the Service Agreement above, including the three-month Minimum Commitment Period and the cancellation terms in Sections 11 and 12.</label>
-                    </div>
-                    <div class="tick-row">
-                        <input type="checkbox" id="tickLifestyle" name="tickLifestyle">
-                        <label for="tickLifestyle" id="tickLifestyleText">I understand my goals may require changes to how I eat, sleep, train and socialise, including alcohol.</label>
+                        <label for="tickAgree" id="tickAgreeText">I have read and agree to the terms above.</label>
                     </div>
 
                     <div class="form-group sig-group">
@@ -209,6 +203,7 @@
                     <button type="submit" id="acceptBtn" disabled>Accept Agreement</button>
                 </div>
                 <p class="hint">A copy of this agreement will be emailed to you.</p>
+                <p class="version-line">Silverback Performance Coaching. Version <span id="verLabel"></span>, effective from <span id="effLabel"></span>.</p>
             </form>
         </div>
 
@@ -217,8 +212,12 @@
             <h2>Agreement signed</h2>
             <p id="doneLine"></p>
             <p id="doneEmailLine" class="hint"></p>
+            <div id="payBlock" hidden>
+                <h3>Choose how you pay</h3>
+                <div id="payOptions" class="pay-options"></div>
+                <p class="hint">Payment is taken securely by Stripe.</p>
+            </div>
             <div class="done-actions">
-                <a id="continueBtn" class="btn primary" hidden>Continue to payment</a>
                 <a id="downloadPdf" class="btn secondary" download hidden>Download your copy</a>
             </div>
             <div id="retryBox" hidden>
