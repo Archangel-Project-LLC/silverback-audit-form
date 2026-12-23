@@ -162,9 +162,13 @@ function unlock() {
 function watchScroll() {
     const box = el('agreementText');
     const check = () => {
+        // A box that has not been drawn yet measures zero. That is not "read to the end".
+        if (box.clientHeight < 50 || box.scrollHeight < 50) return;
         if (box.scrollTop + box.clientHeight >= box.scrollHeight - 24) unlock();
     };
     box.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('load', check);
+    if (window.ResizeObserver) new ResizeObserver(check).observe(box);
     check();
 }
 

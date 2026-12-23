@@ -208,6 +208,11 @@ html.embed #signView > h2 {
     display: none;
 }
 
+/* Inside a frame the "viewport" is the frame itself, so size the reading box in pixels. */
+html.embed .agreement-box {
+    max-height: 520px;
+}
+
 html.embed .container {
     max-width: none;
     padding: 4px;
