@@ -4,19 +4,23 @@
 const CONFIG = {
     version: '2.1',
     effective: '21 May 2026',
-    // Zapier catch hook that files the signed agreement. Empty = test mode, nothing is sent.
+    // Zapier catch hook that emails the signed agreement. Empty = test mode, nothing is sent.
     hookUrl: '',
-    // Where the client goes next. Empty = no Continue button yet.
-    nextUrl: ''
+    // Stripe checkout for each plan. The plan comes from the link the client is sent,
+    // e.g. agreement.html?plan=core. A plan with no link here shows no payment button.
+    payLinks: {}
 };
 
 const SIGNUP_KEY = 'spc-signup';
+const PLAN = (new URLSearchParams(location.search).get('plan') || '').trim().toLowerCase();
+const FORWARD_MS = 1800;
 
 const el = id => document.getElementById(id);
 let unlocked = false;
 let submitting = false;
 let lastRecord = null;
 let sendAttempts = 0;
+let pdfObjectUrl = '';
 
 /* ---------- Signature pad ---------- */
 
@@ -420,34 +424,54 @@ async function sendRecord(record) {
     return { ok: true, testMode: false };
 }
 
+// Stripe checkout for this client's plan, with their email filled in and the
+// agreement reference attached so the payment can be matched to the signature.
+function payUrlFor(record) {
+    const base = Object.prototype.hasOwnProperty.call(CONFIG.payLinks, PLAN) ? CONFIG.payLinks[PLAN] : '';
+    if (!base) return '';
+    return base + (base.includes('?') ? '&' : '?') +
+        'prefilled_email=' + encodeURIComponent(record.email) +
+        '&client_reference_id=' + encodeURIComponent(record.clientRef);
+}
+
 function showDone(record, pdf, result) {
     el('signView').hidden = true;
     el('doneView').hidden = false;
     window.scrollTo({ top: 0 });
     el('doneLine').textContent = `Thanks, ${record.firstName}. Your agreement is signed.`;
-    const link = el('downloadPdf');
-    link.href = URL.createObjectURL(pdf.blob);
-    link.download = record.pdfFileName;
+
+    const sent = !!(result && result.ok && !result.testMode);
+    const testMode = !!(result && result.testMode);
+    const failed = !sent && !testMode;
+    const givenUp = failed && sendAttempts >= 2;
+    const payUrl = payUrlFor(record);
+
+    // The emailed PDF is the client's copy. The download is only for tests and failed sends.
+    const download = el('downloadPdf');
+    if (!pdfObjectUrl) pdfObjectUrl = URL.createObjectURL(pdf.blob);
+    download.href = pdfObjectUrl;
+    download.download = record.pdfFileName;
+    download.hidden = sent || (failed && !givenUp);
+
+    const next = el('continueBtn');
+    if (payUrl) next.href = payUrl;
+    next.hidden = !payUrl || (failed && !givenUp);
 
     const emailLine = el('doneEmailLine');
     const retry = el('retryBox');
-    if (result && result.ok && !result.testMode) {
-        emailLine.textContent = `A copy is on its way to ${record.email}.`;
-        retry.hidden = true;
-        if (CONFIG.nextUrl) {
-            const next = el('continueBtn');
-            next.href = CONFIG.nextUrl;
-            next.hidden = false;
-        }
-    } else if (result && result.testMode) {
+    retry.hidden = !failed;
+    if (sent) {
+        emailLine.textContent = `A copy is on its way to ${record.email}. ` +
+            (payUrl ? 'Taking you to payment now.' : 'Tom will send your payment link.');
+        if (payUrl) setTimeout(() => location.assign(payUrl), FORWARD_MS);
+    } else if (testMode) {
         emailLine.textContent = 'Test mode: nothing has been sent. Download your copy to check it.';
-        retry.hidden = true;
     } else {
         emailLine.textContent = '';
-        retry.hidden = false;
-        el('retryText').textContent = sendAttempts < 2
+        el('retryText').textContent = !givenUp
             ? 'Your signature is saved on this page but could not be sent. Check your connection and try again.'
-            : 'Still not sending. Download your copy with the button above and message Tom on WhatsApp so he can file it.';
+            : 'Still not sending. Download your copy and send it to Tom on WhatsApp' +
+              (payUrl ? ', then continue to payment.' : '.');
     }
 }
 
@@ -504,7 +528,8 @@ async function onSubmit(event) {
             ip: ip,
             userAgent: navigator.userAgent,
             textHash: textHash,
-            page: location.origin + location.pathname
+            page: location.origin + location.pathname,
+            plan: PLAN
         };
         record.pdfFileName = `Agreement v${CONFIG.version} - ${[surname, firstName].filter(Boolean).join(' ')} - ${day}.pdf`;
 
@@ -516,7 +541,8 @@ async function onSubmit(event) {
 
         try {
             localStorage.setItem(SIGNUP_KEY, JSON.stringify({
-                clientRef: record.clientRef, fullName: fullName, email: record.email, signedAt: record.acceptedAtUtc
+                clientRef: record.clientRef, fullName: fullName, email: record.email,
+                signedAt: record.acceptedAtUtc, plan: PLAN
             }));
         } catch (err) {}
 
