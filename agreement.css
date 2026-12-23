@@ -203,6 +203,11 @@ html.embed body {
     padding: 0;
 }
 
+/* The website page already carries its own heading above the frame. */
+html.embed #signView > h2 {
+    display: none;
+}
+
 html.embed .container {
     max-width: none;
     padding: 4px;
