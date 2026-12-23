@@ -7,16 +7,13 @@ const CONFIG = {
     // Zapier catch hook (workflow "SPC Sign-up: agreement signed") that emails the signed
     // agreement to the client and to Tom. Empty = test mode, nothing is sent.
     hookUrl: 'https://hooks.zapier.com/hooks/catch/11053045/CVzEYVsD9kWLQNF1D/',
-    // Stripe pricing table shown after signing, where the client picks monthly or quarterly.
-    // This is the same table as team-silverback.com/get-started; both values are public and
-    // come from its embed code. Empty = no payment step is shown.
-    pricingTable: {
-        id: 'prctbl_1Siu5gDV2qX76RYWQlPaLXxe',
-        key: 'pk_live_51QSn5jDV2qX76RYWbMkzm62Onda1mNsTGqmOHSz15jQPhr9oa4qzCVRY19HmIJN0EwSk4m5482qxwYsvQ3SXafOT00y6XOc9PT'
-    }
+    // Where the client goes to pay once their signed copy has been sent.
+    // Empty = no payment step is shown.
+    payUrl: 'https://www.team-silverback.com/get-started'
 };
 
 const SIGNUP_KEY = 'spc-signup';
+const FORWARD_MS = 1800;
 
 const el = id => document.getElementById(id);
 let unlocked = false;
@@ -207,17 +204,102 @@ async function sha256Hex(text) {
     }
 }
 
-async function lookupIp() {
+const IP_SOURCES = [
+    ['https://www.cloudflare.com/cdn-cgi/trace', async res => ((await res.text()).match(/^ip=(.+)$/m) || [])[1]],
+    ['https://1.1.1.1/cdn-cgi/trace', async res => ((await res.text()).match(/^ip=(.+)$/m) || [])[1]],
+    ['https://icanhazip.com/', async res => await res.text()],
+    ['https://api.ipify.org?format=json', async res => (await res.json()).ip]
+];
+let ipLookup = null;
+
+function looksLikeIp(value) {
+    return /^\d{1,3}(\.\d{1,3}){3}$/.test(value) || (/^[0-9a-fA-F:.]{3,45}$/.test(value) && value.includes(':'));
+}
+
+async function askIpSource(url, read) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2500);
-        const res = await fetch('https://api.ipify.org?format=json', { signal: controller.signal });
-        clearTimeout(timer);
-        const data = await res.json();
-        return data.ip || 'unavailable';
+        const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+        if (!res.ok) return '';
+        const ip = String(await read(res) || '').trim();
+        return looksLikeIp(ip) ? ip : '';
     } catch (err) {
-        return 'unavailable';
+        return '';
+    } finally {
+        clearTimeout(timer);
     }
+}
+
+// Resolves with the first address any service returns, or '' once they have all failed.
+function startIpLookup() {
+    if (!ipLookup) {
+        ipLookup = new Promise(resolve => {
+            let pending = IP_SOURCES.length;
+            IP_SOURCES.forEach(([url, read]) => {
+                askIpSource(url, read).then(ip => {
+                    pending--;
+                    if (ip) resolve(ip);
+                    else if (pending === 0) resolve('');
+                });
+            });
+        });
+    }
+    return ipLookup;
+}
+
+// Called at signing. The lookup has normally finished while the agreement was being read.
+async function lookupIp() {
+    const wait = ms => new Promise(resolve => setTimeout(() => resolve(''), ms));
+    let ip = await Promise.race([startIpLookup(), wait(4000)]);
+    if (!ip) {
+        ipLookup = null;
+        ip = await Promise.race([startIpLookup(), wait(5000)]);
+    }
+    return ip || 'unavailable';
+}
+
+/* ---------- Device ---------- */
+
+// A plain description of the device. Phones report a frozen system version in their
+// browser string, so the system version is left out unless the browser states it reliably.
+async function describeDevice() {
+    const ua = navigator.userAgent;
+    const pick = re => (ua.match(re) || [])[1] || '';
+    let device = 'Unknown device';
+    let system = '';
+    if (/iPhone/.test(ua)) device = 'iPhone';
+    else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) device = 'iPad';
+    else if (/Android/.test(ua)) device = /Mobile/.test(ua) ? 'Android phone' : 'Android tablet';
+    else if (/Windows/.test(ua)) device = 'Windows computer';
+    else if (/Macintosh/.test(ua)) device = 'Mac';
+    else if (/CrOS/.test(ua)) device = 'Chromebook';
+    else if (/Linux/.test(ua)) device = 'Linux computer';
+
+    try {
+        if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+            const info = await navigator.userAgentData.getHighEntropyValues(['model', 'platformVersion']);
+            if (info.model) device = `${device} (${info.model})`;
+            if (info.platform === 'Android' && info.platformVersion) system = `Android ${info.platformVersion.split('.')[0]}`;
+        }
+    } catch (err) {}
+
+    let browser = 'unknown browser';
+    const named = [
+        ['Edge', /Edg(?:A|iOS)?\/(\d+)/], ['Opera', /OPR\/(\d+)/], ['Samsung Internet', /SamsungBrowser\/(\d+)/],
+        ['Chrome', /CriOS\/(\d+)/], ['Firefox', /FxiOS\/(\d+)/], ['Firefox', /Firefox\/(\d+)/],
+        ['Chrome', /Chrome\/(\d+)/], ['Safari', /Version\/(\d+(?:\.\d+)?).*Safari/]
+    ];
+    for (const [name, re] of named) {
+        const version = pick(re);
+        if (version) { browser = `${name} ${version}`; break; }
+    }
+
+    let zone = '';
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (err) {}
+    const details = [`screen ${screen.width} x ${screen.height}`];
+    if (zone) details.push(`time zone ${zone}`);
+    return [device, system, browser].filter(Boolean).join(', ') + ` (${details.join(', ')})`;
 }
 
 function agreementPlainText() {
@@ -385,7 +467,7 @@ function buildPdf(record, signature) {
     plain(`Signed electronically by ${record.fullName} (${record.email})`, 10, true, 1);
     plain(`Date and time: ${record.acceptedAtLondon} (UK time); ${record.acceptedAtUtc} (UTC)`, 10, false, 1);
     plain(`IP address: ${record.ip}`, 10, false, 1);
-    plain(`Device: ${record.userAgent}`, 9, false, 1);
+    plain(`Device: ${record.device}`, 10, false, 1);
     plain(`Agreement version: ${record.version}`, 10, false, 1);
     plain(`Agreement text fingerprint (SHA-256): ${record.textHash}`, 9, false, 1);
     plain(`Reference: ${record.clientRef}`, 10, false, 4);
@@ -426,24 +508,14 @@ async function sendRecord(record) {
     return { ok: true, testMode: false };
 }
 
-// Stripe's own pricing table, with the client's email filled in and the agreement
-// reference attached so the payment can be matched to the signature.
-function showPricingTable(record) {
-    const holder = el('payOptions');
-    if (holder.firstChild) return;
-    if (!document.querySelector('script[data-spc-pricing]')) {
-        const script = document.createElement('script');
-        script.async = true;
-        script.src = 'https://js.stripe.com/v3/pricing-table.js';
-        script.setAttribute('data-spc-pricing', '1');
-        document.head.appendChild(script);
+// Leaves for the payment page. Uses the top window so it still works if this page is
+// shown inside a frame on the website.
+function goToPayment() {
+    try {
+        window.top.location.assign(CONFIG.payUrl);
+    } catch (err) {
+        window.location.assign(CONFIG.payUrl);
     }
-    const table = document.createElement('stripe-pricing-table');
-    table.setAttribute('pricing-table-id', CONFIG.pricingTable.id);
-    table.setAttribute('publishable-key', CONFIG.pricingTable.key);
-    table.setAttribute('customer-email', record.email);
-    table.setAttribute('client-reference-id', record.clientRef);
-    holder.appendChild(table);
 }
 
 function showDone(record, pdf, result) {
@@ -456,7 +528,7 @@ function showDone(record, pdf, result) {
     const testMode = !!(result && result.testMode);
     const failed = !sent && !testMode;
     const givenUp = failed && sendAttempts >= 2;
-    const hasTable = !!(CONFIG.pricingTable.id && CONFIG.pricingTable.key);
+    const canPay = !!CONFIG.payUrl;
 
     // The emailed PDF is the client's copy. The download is only for tests and failed sends.
     const download = el('downloadPdf');
@@ -466,15 +538,16 @@ function showDone(record, pdf, result) {
     download.hidden = sent || (failed && !givenUp);
 
     // Payment waits until the signed copy has been sent, or sending has been given up on.
-    const canPay = hasTable && (!failed || givenUp);
-    if (canPay) showPricingTable(record);
-    el('payBlock').hidden = !canPay;
+    const next = el('continueBtn');
+    next.href = CONFIG.payUrl || '#';
+    next.hidden = !canPay || (failed && !givenUp);
 
     const emailLine = el('doneEmailLine');
     el('retryBox').hidden = !failed;
     if (sent) {
-        emailLine.textContent = `A copy is on its way to ${record.email}.` +
-            (hasTable ? '' : ' Tom will send your payment link.');
+        emailLine.textContent = `A copy is on its way to ${record.email}. ` +
+            (canPay ? 'Taking you to payment now.' : 'Tom will send your payment link.');
+        if (canPay) setTimeout(goToPayment, FORWARD_MS);
     } else if (testMode) {
         emailLine.textContent = 'Test mode: nothing has been sent. Download your copy to check it.';
     } else {
@@ -482,7 +555,7 @@ function showDone(record, pdf, result) {
         el('retryText').textContent = !givenUp
             ? 'Your signature is saved on this page but could not be sent. Check your connection and try again.'
             : 'Still not sending. Download your copy and send it to Tom on WhatsApp' +
-              (hasTable ? ', then choose how you pay.' : '.');
+              (canPay ? ', then continue to payment.' : '.');
     }
 }
 
@@ -516,7 +589,7 @@ async function onSubmit(event) {
         const parts = fullName.split(' ');
         const firstName = parts[0];
         const surname = parts.slice(1).join(' ');
-        const [ip, textHash] = await Promise.all([lookupIp(), sha256Hex(agreementPlainText())]);
+        const [ip, textHash, device] = await Promise.all([lookupIp(), sha256Hex(agreementPlainText()), describeDevice()]);
         const signature = pad.toPng();
         const day = now.toISOString().slice(0, 10);
 
@@ -536,6 +609,7 @@ async function onSubmit(event) {
             effective: CONFIG.effective,
             tickAgreeText: el('tickAgreeText').textContent.trim(),
             ip: ip,
+            device: device,
             userAgent: navigator.userAgent,
             textHash: textHash,
             page: location.origin + location.pathname
@@ -570,6 +644,7 @@ document.addEventListener('DOMContentLoaded', () => {
     el('verLabel').textContent = CONFIG.version;
     el('effLabel').textContent = CONFIG.effective;
     pad.init(el('sigPad'));
+    startIpLookup();
     watchScroll();
 
     ['fullName', 'email'].forEach(id => el(id).addEventListener('input', refreshAccept));
