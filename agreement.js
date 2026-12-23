@@ -6,11 +6,10 @@ const CONFIG = {
     effective: '21 May 2026',
     // Zapier catch hook that emails the signed agreement. Empty = test mode, nothing is sent.
     hookUrl: '',
-    // What the client can pick after signing. An option with no Stripe link is not shown.
-    payOptions: [
-        { name: 'Monthly', price: '\u00a3197', period: 'a month', url: '' },
-        { name: 'Quarterly', price: '\u00a3547', period: 'every 3 months', url: '' }
-    ]
+    // Stripe pricing table shown after signing, where the client picks monthly or quarterly.
+    // Both values come from the embed code Stripe gives for the table (they are public).
+    // Empty = no payment step is shown.
+    pricingTable: { id: '', key: '' }
 };
 
 const SIGNUP_KEY = 'spc-signup';
@@ -423,30 +422,24 @@ async function sendRecord(record) {
     return { ok: true, testMode: false };
 }
 
-// Stripe checkout for one payment option, with the client's email filled in and the
-// agreement reference attached so the payment can be matched to the signature.
-function payUrlFor(option, record) {
-    return option.url + (option.url.includes('?') ? '&' : '?') +
-        'prefilled_email=' + encodeURIComponent(record.email) +
-        '&client_reference_id=' + encodeURIComponent(record.clientRef);
-}
-
-function showPayOptions(record, options) {
-    const list = el('payOptions');
-    list.textContent = '';
-    options.forEach(option => {
-        const card = document.createElement('a');
-        card.className = 'pay-card';
-        card.href = payUrlFor(option, record);
-        card.target = '_top';   // leave the frame if this page is embedded in the website
-        [['pay-name', option.name], ['pay-price', option.price], ['pay-period', option.period]].forEach(([cls, text]) => {
-            const span = document.createElement('span');
-            span.className = cls;
-            span.textContent = text;
-            card.appendChild(span);
-        });
-        list.appendChild(card);
-    });
+// Stripe's own pricing table, with the client's email filled in and the agreement
+// reference attached so the payment can be matched to the signature.
+function showPricingTable(record) {
+    const holder = el('payOptions');
+    if (holder.firstChild) return;
+    if (!document.querySelector('script[data-spc-pricing]')) {
+        const script = document.createElement('script');
+        script.async = true;
+        script.src = 'https://js.stripe.com/v3/pricing-table.js';
+        script.setAttribute('data-spc-pricing', '1');
+        document.head.appendChild(script);
+    }
+    const table = document.createElement('stripe-pricing-table');
+    table.setAttribute('pricing-table-id', CONFIG.pricingTable.id);
+    table.setAttribute('publishable-key', CONFIG.pricingTable.key);
+    table.setAttribute('customer-email', record.email);
+    table.setAttribute('client-reference-id', record.clientRef);
+    holder.appendChild(table);
 }
 
 function showDone(record, pdf, result) {
@@ -459,7 +452,7 @@ function showDone(record, pdf, result) {
     const testMode = !!(result && result.testMode);
     const failed = !sent && !testMode;
     const givenUp = failed && sendAttempts >= 2;
-    const options = CONFIG.payOptions.filter(option => option.url);
+    const hasTable = !!(CONFIG.pricingTable.id && CONFIG.pricingTable.key);
 
     // The emailed PDF is the client's copy. The download is only for tests and failed sends.
     const download = el('downloadPdf');
@@ -469,15 +462,15 @@ function showDone(record, pdf, result) {
     download.hidden = sent || (failed && !givenUp);
 
     // Payment waits until the signed copy has been sent, or sending has been given up on.
-    const canPay = options.length > 0 && (!failed || givenUp);
-    if (canPay) showPayOptions(record, options);
+    const canPay = hasTable && (!failed || givenUp);
+    if (canPay) showPricingTable(record);
     el('payBlock').hidden = !canPay;
 
     const emailLine = el('doneEmailLine');
     el('retryBox').hidden = !failed;
     if (sent) {
         emailLine.textContent = `A copy is on its way to ${record.email}.` +
-            (options.length ? '' : ' Tom will send your payment link.');
+            (hasTable ? '' : ' Tom will send your payment link.');
     } else if (testMode) {
         emailLine.textContent = 'Test mode: nothing has been sent. Download your copy to check it.';
     } else {
@@ -485,7 +478,7 @@ function showDone(record, pdf, result) {
         el('retryText').textContent = !givenUp
             ? 'Your signature is saved on this page but could not be sent. Check your connection and try again.'
             : 'Still not sending. Download your copy and send it to Tom on WhatsApp' +
-              (options.length ? ', then choose how you pay.' : '.');
+              (hasTable ? ', then choose how you pay.' : '.');
     }
 }
 
