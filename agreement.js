@@ -7,12 +7,25 @@ const CONFIG = {
     // Zapier catch hook (workflow "SPC Sign-up: agreement signed") that emails the signed
     // agreement to the client and to Tom. Empty = test mode, nothing is sent.
     hookUrl: 'https://hooks.zapier.com/hooks/catch/11053045/CVzEYVsD9kWLQNF1D/',
-    // Where the client goes to pay once their signed copy has been sent.
-    // Empty = no payment step is shown.
-    payUrl: 'https://www.team-silverback.com/get-started'
+    // Where the client goes to pay once their signed copy has been sent, by programme.
+    // The programme comes from the page address: agreement.html?to=lite, ?to=cfs, or nothing for Core.
+    payUrls: {
+        core: 'https://www.team-silverback.com/get-started',
+        lite: 'https://www.team-silverback.com/get-started-1',
+        cfs: 'https://www.team-silverback.com/get-started-cfs'
+    },
+    programmeNames: { core: 'Core', lite: 'Lite', cfs: 'CFS' }
 };
 
 const SIGNUP_KEY = 'spc-signup';
+// Which programme this copy of the page is for. Anything unrecognised is treated as Core.
+const PROGRAMME = (() => {
+    const asked = (new URLSearchParams(location.search).get('to') || 'core').trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(CONFIG.payUrls, asked) ? asked : 'core';
+})();
+const PAY_URL = CONFIG.payUrls[PROGRAMME];
+// The Lite agreement carries one extra clause, so its copies are labelled as Lite wording.
+const VERSION = CONFIG.version + (PROGRAMME === 'lite' ? ' Lite' : '');
 // True when this page is shown inside a frame on the website (agreement.html?embed=1).
 const EMBEDDED = new URLSearchParams(location.search).get('embed') === '1' && window.top !== window.self;
 const FORWARD_MS = 0;   // no added wait: leave for payment as soon as the signed copy has been sent
@@ -475,6 +488,7 @@ function buildPdf(record, signature) {
     plain(`IP address: ${record.ip}`, 10, false, 1);
     plain(`Device: ${record.device}`, 10, false, 1);
     plain(`Agreement version: ${record.version}`, 10, false, 1);
+    plain(`Programme: ${record.programme}`, 10, false, 1);
     plain(`Agreement text fingerprint (SHA-256): ${record.textHash}`, 9, false, 1);
     plain(`Reference: ${record.clientRef}`, 10, false, 4);
     plain('This record was created at the moment of acceptance, in accordance with Section 23 (Electronic Signatures).', 9, false, 0);
@@ -519,9 +533,9 @@ async function sendRecord(record) {
 function goToPayment() {
     // Setting href is the one way a framed page may move the whole window to another site.
     try {
-        window.top.location.href = CONFIG.payUrl;
+        window.top.location.href = PAY_URL;
     } catch (err) {
-        window.location.href = CONFIG.payUrl;
+        window.location.href = PAY_URL;
     }
 }
 
@@ -538,7 +552,7 @@ function showDone(record, pdf, result) {
     const testMode = !!(result && result.testMode);
     const failed = !sent && !testMode;
     const givenUp = failed && sendAttempts >= 2;
-    const canPay = !!CONFIG.payUrl;
+    const canPay = !!PAY_URL;
 
     // The emailed PDF is the client's copy. The download is only for tests and failed sends.
     const download = el('downloadPdf');
@@ -549,7 +563,7 @@ function showDone(record, pdf, result) {
 
     // Payment waits until the signed copy has been sent, or sending has been given up on.
     const next = el('continueBtn');
-    next.href = CONFIG.payUrl || '#';
+    next.href = PAY_URL || '#';
     next.hidden = !canPay || (failed && !givenUp);
 
     const emailLine = el('doneEmailLine');
@@ -615,7 +629,8 @@ async function onSubmit(event) {
                 timeZone: 'Europe/London', day: 'numeric', month: 'long', year: 'numeric',
                 hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
             }),
-            version: CONFIG.version,
+            version: VERSION,
+            programme: CONFIG.programmeNames[PROGRAMME],
             effective: CONFIG.effective,
             tickAgreeText: el('tickAgreeText').textContent.trim(),
             ip: ip,
@@ -624,7 +639,7 @@ async function onSubmit(event) {
             textHash: textHash,
             page: location.origin + location.pathname
         };
-        record.pdfFileName = `Agreement v${CONFIG.version} - ${[surname, firstName].filter(Boolean).join(' ')} - ${day}.pdf`;
+        record.pdfFileName = `Agreement v${VERSION} - ${[surname, firstName].filter(Boolean).join(' ')} - ${day}.pdf`;
 
         const pdf = buildPdf(record, signature);
         record.pdfPages = pdf.pages;
@@ -651,7 +666,12 @@ async function onSubmit(event) {
 /* ---------- Start ---------- */
 
 document.addEventListener('DOMContentLoaded', () => {
-    el('verLabel').textContent = CONFIG.version;
+    // Wording that belongs to another programme is taken out before anything reads the text,
+    // so the page, the fingerprint and the signed PDF all show exactly what this client agreed to.
+    document.querySelectorAll('[data-only]').forEach(node => {
+        if (node.getAttribute('data-only') !== PROGRAMME) node.remove();
+    });
+    el('verLabel').textContent = VERSION;
     el('effLabel').textContent = CONFIG.effective;
     if (EMBEDDED) {
         document.documentElement.classList.add('embed');
