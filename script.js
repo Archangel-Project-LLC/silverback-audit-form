@@ -92,6 +92,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 femaleSection.style.display = 'block';
             } else {
                 femaleSection.style.display = 'none';
+                // Nothing typed in the hidden section is kept or sent
+                femaleSection.querySelectorAll('input, select, textarea').forEach(field => {
+                    if (field.type === 'radio' || field.type === 'checkbox') field.checked = false;
+                    else field.value = '';
+                });
             }
         });
     }
@@ -118,6 +123,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const hadDraft = restoreDraft();
     showStep(currentStep);
     if (hadDraft) showResumeNotice();
+
+    // Photo step: wires up the three photo boxes and brings back any saved photos
+    if (window.SPCAudit) SPCAudit.init();
 
     // Save on every answer, not just on Next
     document.addEventListener('input', saveDraft);
@@ -207,6 +215,11 @@ function changeStep(direction) {
 function validateStep(step) {
     const stepEl = document.querySelector(`[data-step="${step}"].form-step`);
     if (!stepEl) return true;
+    if (step === 2 && window.SPCAudit) {
+        const problem = SPCAudit.photosProblem();
+        SPCAudit.showPhotoError(problem);
+        if (problem) return false;
+    }
     const femaleSection = document.getElementById('femaleSection');
     const fields = stepEl.querySelectorAll('input, select, textarea');
     for (const field of fields) {
@@ -303,27 +316,96 @@ function submitForm() {
         const input = document.createElement('input');
         input.type = 'hidden';
         input.name = key;
-        input.value = data[key];
+        input.value = sheetSafe(data[key]);
         hiddenForm.appendChild(input);
     }
     
     console.log('=== SUBMITTING TO ZAPIER ===');
     console.log('Fields being sent:', Object.keys(data).length);
     
+    showPanel('sendingView');
     document.body.appendChild(hiddenForm);
     hiddenForm.submit();
-    
-    // Clean up and show success
-    setTimeout(() => {
+    const sheetPosted = new Promise(resolve => setTimeout(resolve, 1500));
+
+    // PDF of every answer plus the photos. Built from the form before it is cleared.
+    // A failure here never blocks the answers above from reaching the sheet.
+    const extras = (async () => {
+        if (!window.SPCAudit) return { ok: true, skipped: true };
+        try {
+            return await SPCAudit.deliver(data);
+        } catch (e) {
+            console.error('PDF or photo delivery failed', e);
+            return { ok: false, error: String(e && e.message || e) };
+        }
+    })();
+
+    Promise.all([sheetPosted, extras]).then(results => {
+        const result = results[1];
         document.body.removeChild(hiddenForm);
-        alert('Form submitted successfully!');
         clearDraft();
         const notice = document.getElementById('resumeNotice');
         if (notice) notice.remove();
+        showDone(result, data);
         form.reset();
         currentStep = 1;
-        showStep(1);
         submitBtn.textContent = originalText;
         submitBtn.disabled = false;
-    }, 1500);
+    });
+}
+
+// Google Sheets reads a leading +, = or - as the start of a formula, which is why phone
+// numbers such as +44... showed as #ERROR!. A leading apostrophe makes Sheets keep the
+// text exactly as typed, and the apostrophe itself is not shown.
+function sheetSafe(value) {
+    const text = String(value);
+    if (/^[+=]/.test(text)) return "'" + text;
+    if (/^-/.test(text) && !/^-\d+([.,]\d+)?$/.test(text)) return "'" + text;
+    return text;
+}
+
+function showPanel(id) {
+    ['auditForm', 'formNav', 'progressBar', 'sendingView', 'doneView'].forEach(name => {
+        const el = document.getElementById(name);
+        if (!el) return;
+        const isPanel = name === 'sendingView' || name === 'doneView';
+        el.hidden = isPanel ? name !== id : !!id;
+    });
+    window.scrollTo({ top: 0 });
+}
+
+function showDone(result, data) {
+    const first = String(data.fullName || '').trim().split(/\s+/)[0];
+    document.getElementById('doneLine').textContent =
+        'Thank you' + (first ? ', ' + first : '') + '. Your audit is in and Tom has everything he needs to get started.';
+    const retry = document.getElementById('photoRetry');
+    const retryBtn = document.getElementById('retryBtn');
+    const finish = () => { if (window.SPCAudit) SPCAudit.clearSaved(); };
+
+    retry.hidden = result.ok;
+    if (result.ok) {
+        finish();
+    } else {
+        document.getElementById('doneLine').textContent =
+            'Thank you' + (first ? ', ' + first : '') + '. Your answers are in.';
+        let tries = 0;
+        retryBtn.onclick = async () => {
+            retryBtn.disabled = true;
+            retryBtn.textContent = 'Sending...';
+            const again = await SPCAudit.retry();
+            if (again.ok) {
+                retry.hidden = true;
+                document.getElementById('doneLine').textContent =
+                    'Thank you' + (first ? ', ' + first : '') + '. Your audit is in and Tom has everything he needs to get started.';
+                finish();
+                return;
+            }
+            tries++;
+            retryBtn.disabled = false;
+            retryBtn.textContent = 'Try again';
+            if (tries >= 1) document.getElementById('retryHint').hidden = false;
+        };
+    }
+
+    showPanel('doneView');
 }
