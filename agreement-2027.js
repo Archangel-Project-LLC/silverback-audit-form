@@ -206,7 +206,7 @@ function formProblem() {
     if (el('fullName').value.trim().length < 3) return 'Enter your full name.';
     if (!validEmail(el('email').value)) return 'Enter a valid email address.';
     if (!el('tickAgree').checked) return 'Tick the box to agree.';
-    if (!el('tickStart').checked) return 'Tick the box asking for coaching to start straight away.';
+    if (!el('tickStart').checked) return 'Tick the box agreeing to start your programme.';
     if (!pad.hasInk()) return 'Draw your signature in the box.';
     return '';
 }
