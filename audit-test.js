@@ -92,6 +92,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 femaleSection.style.display = 'block';
             } else {
                 femaleSection.style.display = 'none';
+                // Nothing typed in the hidden section is kept or sent
+                femaleSection.querySelectorAll('input, select, textarea').forEach(field => {
+                    if (field.type === 'radio' || field.type === 'checkbox') field.checked = false;
+                    else field.value = '';
+                });
             }
         });
     }
