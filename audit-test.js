@@ -375,7 +375,6 @@ function showDone(result, data) {
         'Thank you' + (first ? ', ' + first : '') + '. Your audit is in and Tom has everything he needs to get started.';
     const retry = document.getElementById('photoRetry');
     const retryBtn = document.getElementById('retryBtn');
-    const testDownload = document.getElementById('testDownload');
     const finish = () => { if (window.SPCAudit) SPCAudit.clearSaved(); };
 
     retry.hidden = result.ok;
@@ -403,12 +402,5 @@ function showDone(result, data) {
         };
     }
 
-    // Test mode only: no hook set, so offer the PDF as a download instead of emailing it.
-    if (result.testMode && result.pdf && testDownload) {
-        const link = document.getElementById('testPdfLink');
-        link.href = 'data:application/pdf;base64,' + result.pdf.base64;
-        link.download = result.pdf.fileName;
-        testDownload.hidden = false;
-    }
     showPanel('doneView');
 }

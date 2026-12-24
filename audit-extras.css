@@ -181,3 +181,43 @@
     .photo-btn { font-size: 13px; padding: 11px 4px; }
     .photo-placeholder { font-size: 13px; }
 }
+
+/* Progress bar on phones: ten evenly spaced numbers that fit the screen, with only the
+   current step's name shown underneath. */
+@media (max-width: 768px) {
+    .progress-container {
+        overflow: visible;
+        margin-bottom: 28px;
+        padding-bottom: 30px;
+    }
+    .progress-container::before { top: 14px; }
+    .progress-step {
+        position: static;
+        flex: 1 1 0;
+        min-width: 0;
+    }
+    .step-number {
+        position: relative;
+        z-index: 1;
+        width: 28px;
+        height: 28px;
+        font-size: 13px;
+        margin-bottom: 0;
+    }
+    .step-label { display: none; }
+    .progress-step.active .step-label {
+        display: block;
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 38px;
+        font-size: 14px;
+        text-align: center;
+    }
+}
+
+@media (max-width: 400px) {
+    .progress-container::before { top: 12px; }
+    .step-number { width: 24px; height: 24px; font-size: 12px; }
+    .progress-step.active .step-label { top: 34px; }
+}

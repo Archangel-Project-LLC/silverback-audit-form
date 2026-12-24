@@ -1,15 +1,14 @@
 /*
- * Audit form extras: starting photos inside the form, a PDF of every answer,
- * and delivery of both to Zapier. The answers still go to the responses sheet
+ * Audit form extras: starting photos inside the form, and delivery of the answers
+ * and photos to the Zapier workflow that builds the PDF and emails it. The answers still go to the responses sheet
  * exactly as before; this file only adds to that.
  */
 (function () {
     'use strict';
 
     const CONFIG = {
-        // Zapier hook that emails the PDF and photos. Empty = test mode: nothing is sent
-        // and the finished screen offers the PDF as a download instead.
-        hookUrl: '',
+        // Zapier hook that builds the PDF and emails it with the photos. Empty = nothing is sent.
+        hookUrl: 'https://hooks.zapier.com/hooks/catch/11053045/CbKLHc48uT6lAPjUY/',
         photosRequired: true,
         // What a client may pick: JPG or PNG only, and no bigger than this before shrinking.
         // (Phones hand over HEIC shots as JPG when a page asks for JPG, so those still work.)
@@ -33,7 +32,6 @@
 
     const photos = {};      // slot -> { full, small, w, h }
     let lastPayload = null; // kept so a failed upload can be retried without rebuilding
-    let lastPdf = null;
 
     /* ---------- Saved photos (so a half-finished audit keeps them) ---------- */
 
@@ -227,42 +225,11 @@
 
     /* ---------- Reading the form ---------- */
 
-    // The built-in PDF fonts cover Western European letters only, so anything else is
-    // swapped for its closest plain form instead of printing as rubbish.
-    const LETTER_SWAPS = { '\u0142': 'l', '\u0141': 'L', '\u0111': 'd', '\u0110': 'D', '\u0131': 'i', '\u0153': 'oe', '\u0152': 'OE', '\u20AC': 'EUR ' };
-
-    function pdfSafe(text) {
-        return String(text == null ? '' : text)
-            .replace(/\r\n?/g, '\n')
-            .replace(/\t/g, ' ')
-            .replace(/[\u2018\u2019\u201A\u2032]/g, "'")
-            .replace(/[\u201C\u201D\u201E\u2033]/g, '"')
-            .replace(/[\u2013\u2014\u2212]/g, '-')
-            .replace(/\u2026/g, '...')
-            .replace(/[\u00A0\u2000-\u200A\u202F]/g, ' ')
-            .replace(/[\u2022\u25CF\u25E6\u2023]/g, '-')
-            .replace(/[^\x0A\x20-\x7E\u00A1-\u00FF]/g, ch => {
-                if (LETTER_SWAPS[ch]) return LETTER_SWAPS[ch];
-                const plain = ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-                return /^[\x20-\x7E\u00A1-\u00FF]+$/.test(plain) ? plain : '';
-            });
-    }
-
     function prettyDate(iso) {
         const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
         if (!m) return iso || '';
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         return Number(m[3]) + ' ' + months[Number(m[2]) - 1] + ' ' + m[1];
-    }
-
-    function ageFrom(iso, now) {
-        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
-        if (!m) return null;
-        let age = now.getFullYear() - Number(m[1]);
-        const hadBirthday = (now.getMonth() + 1 > Number(m[2])) ||
-            (now.getMonth() + 1 === Number(m[2]) && now.getDate() >= Number(m[3]));
-        if (!hadBirthday) age--;
-        return age >= 0 && age < 130 ? age : null;
     }
 
     function cleanLabel(text) {
@@ -325,314 +292,30 @@
         return sections.filter(s => s.items.some(i => i.kind !== 'sub'));
     }
 
-    /* ---------- PDF ---------- */
-
-    function fileSafe(text) {
-        return pdfSafe(text).replace(/[\\/:*?"<>|\n]/g, ' ').replace(/\s+/g, ' ').trim();
-    }
-
-    function makeMeta(data, now) {
-        const fullName = String(data.fullName || '').replace(/\s+/g, ' ').trim() || 'Unnamed client';
-        const parts = fullName.split(' ');
-        const firstName = parts[0];
-        const surname = parts.slice(1).join(' ');
-        const london = new Intl.DateTimeFormat('en-GB', {
-            timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
-        }).format(now).replace(',', ' at');
-        const stamp = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-        const nameForFile = fileSafe(surname ? surname + ' ' + firstName : firstName);
-        return {
-            fullName: fullName, firstName: firstName, surname: surname,
-            email: String(data.email || '').trim(), phone: String(data.phone || '').trim(),
-            now: now, submittedLondon: london, dateStamp: stamp, nameForFile: nameForFile,
-            pdfFileName: 'Audit - ' + nameForFile + ' - ' + stamp + '.pdf'
-        };
-    }
-
-    function buildPdf(meta) {
-        const jsPDF = window.jspdf.jsPDF;
-        const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-        const W = 210, H = 297, L = 14, R = 14, T = 16, B = 18, CW = W - L - R;
-        const BLUE = [30, 64, 175], INK = [17, 24, 39], MID = [55, 65, 81], GREY = [107, 114, 128];
-        const FAINT = [156, 163, 175], RULE = [229, 231, 235], PALE = [243, 244, 246], AMBER = [180, 83, 9], RED = [185, 28, 28];
-        const SPACING = 1.28;
-        doc.setLineHeightFactor(SPACING);
-        let y = 0;
-
-        const lh = size => size * 0.3528 * SPACING;
-        function font(size, bold, colour) {
-            doc.setFont('helvetica', bold ? 'bold' : 'normal');
-            doc.setFontSize(size);
-            const c = colour || INK;
-            doc.setTextColor(c[0], c[1], c[2]);
-        }
-        function wrap(text, width, size, bold) {
-            font(size, bold);
-            // jsPDF measures with kerning but PDF readers draw these fonts without it, so
-            // long lines come out slightly wider than measured. Wrap a touch early.
-            return doc.splitTextToSize(pdfSafe(text), width * 0.975);
-        }
-        function ensure(height) {
-            if (y + height > H - B) { doc.addPage(); y = T; }
-        }
-        function rule() {
-            doc.setDrawColor(RULE[0], RULE[1], RULE[2]);
-            doc.setLineWidth(0.2);
-            doc.line(L, y, W - R, y);
-        }
-
-        const sections = readSections();
-        const all = [];
-        sections.forEach(s => s.items.forEach(i => { if (i.kind !== 'sub') all.push(i); }));
-        const answer = name => { const hit = all.find(i => i.name === name); return hit ? hit.value : ''; };
-
-        /* Page 1: name band */
-        doc.setFillColor(BLUE[0], BLUE[1], BLUE[2]);
-        doc.rect(0, 0, W, 36, 'F');
-        font(8.5, true, [191, 207, 255]);
-        doc.text('CLIENT AUDIT', L, 12, { charSpace: 0.5 });
-        font(9, true, [255, 255, 255]);
-        doc.text('Silverback Performance Coaching', W - R, 12, { align: 'right' });
-        let nameSize = 21;
-        font(nameSize, true, [255, 255, 255]);
-        while (nameSize > 12 && doc.getTextWidth(pdfSafe(meta.fullName)) > CW) { nameSize -= 1; doc.setFontSize(nameSize); }
-        doc.text(pdfSafe(meta.fullName), L, 24);
-        font(9, false, [219, 228, 255]);
-        doc.text('Submitted ' + meta.submittedLondon + ' UK time', L, 31);
-        y = 43;
-
-        /* At a glance */
-        const dob = (document.getElementById('dob') || {}).value || '';
-        const age = ageFrom(dob, meta.now);
-        const place = [answer('city'), answer('country')].filter(Boolean).join(', ');
-        const glance = [
-            ['Email', meta.email],
-            ['Phone', meta.phone],
-            ['Date of birth', dob ? prettyDate(dob) + (age !== null ? ' (age ' + age + ')' : '') : ''],
-            ['Sex', answer('biologicalSex')],
-            ['Height', answer('height') ? answer('height') + ' cm' : ''],
-            ['Weight', answer('weight') ? answer('weight') + ' kg' : ''],
-            ['Primary goal', answer('primaryGoal')],
-            ['Secondary goal', answer('secondaryGoal')],
-            ['Training sessions a week', answer('sessionsPerWeek')],
-            ['Occupation', answer('occupation')],
-            ['Location', place],
-            ['Nutrition approach', answer('nutritionalPractice')]
-        ];
-        const cols = 3, cellW = CW / cols, cellH = 13.5;
-        const boxH = Math.ceil(glance.length / cols) * cellH + 5;
-        doc.setFillColor(PALE[0], PALE[1], PALE[2]);
-        doc.roundedRect(L, y, CW, boxH, 2, 2, 'F');
-        glance.forEach((pair, i) => {
-            const x = L + 4 + (i % cols) * cellW;
-            const top = y + 4 + Math.floor(i / cols) * cellH;
-            font(7, true, GREY);
-            doc.text(pair[0].toUpperCase(), x, top + 2.6, { charSpace: 0.2 });
-            const lines = wrap(pair[1] || '-', cellW - 7, 9.5, true).slice(0, 2);
-            font(9.5, true, pair[1] ? INK : FAINT);
-            doc.text(lines, x, top + 7);
-        });
-        y += boxH + 8;
-
-        /* Starting photos */
-        font(11, true, BLUE);
-        doc.text('Starting photos', L, y);
-        y += 4;
-        const gap = 5, pw = (CW - gap * 2) / 3, ph = pw * 4 / 3;
-        SLOTS.forEach((s, i) => {
-            const x = L + i * (pw + gap);
-            doc.setFillColor(PALE[0], PALE[1], PALE[2]);
-            doc.rect(x, y, pw, ph, 'F');
-            const photo = photos[s.key];
-            if (photo) {
-                const fit = Math.min(pw / photo.w, ph / photo.h);
-                const iw = photo.w * fit, ih = photo.h * fit;
-                doc.addImage(photo.small, 'JPEG', x + (pw - iw) / 2, y + (ph - ih) / 2, iw, ih, 'photo-' + s.key, 'NONE');
-            } else {
-                font(9, false, FAINT);
-                doc.text('Not provided', x + pw / 2, y + ph / 2, { align: 'center' });
-            }
-            font(9, true, MID);
-            doc.text(s.label, x + pw / 2, y + ph + 5, { align: 'center' });
-        });
-        y += ph + 12;
-
-        /* Flags: the answers a coach looks for first */
-        const healthYes = all.filter(i => i.step === 6 && i.kind === 'yesno' && i.value === 'Yes' && i.name !== 'medicalExam').map(i => i.label);
-        const gutHigh = all.filter(i => i.kind === 'scale' && Number(i.value) >= 2).map(i => i.label + ' (' + i.value + ')');
-        const flagCols = [
-            { title: 'Health questions answered Yes', lines: healthYes },
-            { title: 'Digestion scored 2 or 3', lines: gutHigh }
-        ];
-        const fw = (CW - 8) / 2;
-        const wrapped = flagCols.map(c => {
-            const out = [];
-            (c.lines.length ? c.lines : ['None']).forEach(t => {
-                wrap(t, fw - 4, 8.5).forEach((line, n) => out.push({ text: line, first: n === 0, none: !c.lines.length }));
-            });
-            return out;
-        });
-        const flagH = 7 + Math.max(wrapped[0].length, wrapped[1].length) * lh(8.5) + 2;
-        ensure(Math.min(flagH, 60));
-        flagCols.forEach((c, i) => {
-            const x = L + i * (fw + 8);
-            font(9.5, true, BLUE);
-            doc.text(c.title, x, y + 3);
-        });
-        y += 7;
-        const rows = Math.max(wrapped[0].length, wrapped[1].length);
-        for (let r = 0; r < rows; r++) {
-            ensure(lh(8.5));
-            wrapped.forEach((list, i) => {
-                const line = list[r];
-                if (!line) return;
-                const x = L + i * (fw + 8);
-                if (line.first && !line.none) {
-                    doc.setFillColor(AMBER[0], AMBER[1], AMBER[2]);
-                    doc.circle(x + 0.9, y + lh(8.5) * 0.5, 0.6, 'F');
-                }
-                font(8.5, false, line.none ? FAINT : INK);
-                doc.text(line.text, x + (line.none ? 0 : 3.2), y + lh(8.5) * 0.78);
-            });
-            y += lh(8.5);
-        }
-        y += 4;
-
-        /* Every answer, section by section */
-        function sectionHeader(title) {
-            ensure(26);
-            y += 3;
-            doc.setFillColor(BLUE[0], BLUE[1], BLUE[2]);
-            doc.rect(L, y, CW, 8, 'F');
-            font(11, true, [255, 255, 255]);
-            doc.text(pdfSafe(title), L + 3, y + 5.6);
-            y += 11;
-        }
-        function subHeader(title) {
-            const lines = wrap(title, CW, 10, true);
-            ensure(lines.length * lh(10) + 30); // keeps a sub-heading with the first answers under it
-            y += 3;
-            font(10, true, BLUE);
-            doc.text(lines, L, y + lh(10) * 0.78);
-            y += lines.length * lh(10) + 1;
-            doc.setDrawColor(BLUE[0], BLUE[1], BLUE[2]);
-            doc.setLineWidth(0.3);
-            doc.line(L, y, W - R, y);
-            y += 1.5;
-        }
-        function note(text) {
-            const lines = wrap(text, CW, 8.5);
-            ensure(lines.length * lh(8.5) + 3);
-            font(8.5, false, GREY);
-            doc.text(lines, L, y + lh(8.5) * 0.78);
-            y += lines.length * lh(8.5) + 2.5;
-        }
-        function row(item) {
-            const labW = 68, between = 4, valW = CW - labW - between;
-            const lab = wrap(item.label, labW, 9);
-            const val = wrap(item.value || '-', valW, 9.5);
-            const h = Math.max(lab.length * lh(9), val.length * lh(9.5)) + 3;
-            ensure(h);
-            font(9, false, GREY);
-            doc.text(lab, L, y + 1.5 + lh(9) * 0.78);
-            font(9.5, false, item.value ? INK : FAINT);
-            doc.text(val, L + labW + between, y + 1.5 + lh(9.5) * 0.78);
-            y += h;
-            rule();
-        }
-        function longRow(item) {
-            const lab = wrap(item.label, CW, 9, true);
-            const lines = wrap(item.value || '-', CW - 3, 9.5);
-            ensure(lab.length * lh(9) + lh(9.5) + 5);
-            font(9, true, MID);
-            doc.text(lab, L, y + 1.8 + lh(9) * 0.78);
-            y += lab.length * lh(9) + 2.6;
-            lines.forEach(line => {
-                ensure(lh(9.5));
-                font(9.5, false, item.value ? INK : FAINT);
-                doc.text(line, L + 3, y + lh(9.5) * 0.78);
-                y += lh(9.5);
-            });
-            y += 2;
-            rule();
-        }
-        // Yes/No and 0 to 3 questions, two to a line, so the long checklists stay readable.
-        function grid(items) {
-            const colGap = 8, colW = (CW - colGap) / 2, valW = 11;
-            for (let i = 0; i < items.length; i += 2) {
-                const pair = items.slice(i, i + 2);
-                const labs = pair.map(it => wrap(it.label, colW - valW - 2, 9));
-                const h = Math.max.apply(null, labs.map(l => l.length)) * lh(9) + 2.8;
-                ensure(h);
-                pair.forEach((it, c) => {
-                    const x = L + c * (colW + colGap);
-                    font(9, false, MID);
-                    doc.text(labs[c], x, y + 1.4 + lh(9) * 0.78);
-                    const flagged = it.value === 'Yes' || Number(it.value) >= 2;
-                    // Colour is kept for health and digestion, where a Yes or a high score matters.
-                    const alert = flagged && (it.step === 6 || it.kind === 'scale');
-                    const colour = !it.value ? FAINT : it.value === '3' ? RED : alert ? AMBER : flagged ? INK : GREY;
-                    font(9.5, flagged, colour);
-                    doc.text(it.value || '-', x + colW, y + 1.4 + lh(9.5) * 0.78, { align: 'right' });
-                });
-                y += h;
-                rule();
-            }
-        }
-
-        sections.forEach(section => {
-            sectionHeader(section.title);
-            if (section.items.some(i => i.kind === 'scale')) {
-                note('Scale: 0 = not present or rarely, 1 = mild or sometimes, 2 = moderate or often, 3 = severe or almost always.');
-            }
-            const items = section.items;
-            for (let i = 0; i < items.length; i++) {
-                const item = items[i];
-                if (item.kind === 'sub') { subHeader(item.label); continue; }
-                if (item.kind === 'yesno' || item.kind === 'scale') {
-                    let end = i;
-                    while (end < items.length && (items[end].kind === 'yesno' || items[end].kind === 'scale') && items[end].label.length <= 90) end++;
-                    if (end - i >= 4) { grid(items.slice(i, end)); i = end - 1; continue; }
-                }
-                if (item.kind === 'long' || item.value.length > 220) longRow(item); else row(item);
-            }
-        });
-
-        /* Footer on every page */
-        const pages = doc.getNumberOfPages();
-        for (let p = 1; p <= pages; p++) {
-            doc.setPage(p);
-            font(7.5, false, GREY);
-            doc.text(pdfSafe('Client audit | ' + meta.fullName + ' | submitted ' + meta.submittedLondon + ' | confidential'), L, H - 9);
-            doc.text('Page ' + p + ' of ' + pages, W - R, H - 9, { align: 'right' });
-        }
-
-        const uri = doc.output('datauristring');
-        return { base64: uri.slice(uri.indexOf(',') + 1), pages: pages, fileName: meta.pdfFileName };
-    }
-
     /* ---------- Delivery ---------- */
 
-    function makePayload(meta, pdf, data, withPhotos) {
+    // What goes to Zapier: the answers as plain data, plus the photos. The PDF is built by
+    // the workflow from these answers, so no file made in the browser is ever passed on.
+    function makePayload(data, withFullPhotos) {
         const payload = {
             type: 'audit',
-            fullName: meta.fullName, firstName: meta.firstName, surname: meta.surname,
-            email: meta.email, phone: meta.phone,
-            primaryGoal: String(data.primaryGoal || ''),
-            submittedAtUtc: meta.now.toISOString(), submittedAtLondon: meta.submittedLondon,
+            fullName: String(data.fullName || '').replace(/\s+/g, ' ').trim(),
+            email: String(data.email || '').trim(),
+            phone: String(data.phone || '').trim(),
+            dob: (document.getElementById('dob') || {}).value || '',
             page: location.origin + location.pathname,
-            pdfFileName: pdf.fileName, pdfPages: pdf.pages, pdfBase64: pdf.base64,
+            sections: JSON.stringify(readSections()),
             photosIncluded: 0
         };
-        if (withPhotos) {
-            SLOTS.forEach(s => {
-                const photo = photos[s.key];
-                if (!photo) return;
-                payload['photo' + s.label + 'Name'] = s.label + ' - ' + meta.nameForFile + ' - ' + meta.dateStamp + '.jpg';
+        SLOTS.forEach(s => {
+            const photo = photos[s.key];
+            if (!photo) return;
+            payload['photo' + s.label + 'SmallBase64'] = photo.small.slice(photo.small.indexOf(',') + 1);
+            if (withFullPhotos) {
                 payload['photo' + s.label + 'Base64'] = photo.full.slice(photo.full.indexOf(',') + 1);
                 payload.photosIncluded++;
-            });
-        }
+            }
+        });
         return payload;
     }
 
@@ -656,17 +339,14 @@
         }
     }
 
-    // Builds the PDF from the form as it stands, then sends it with the photos.
+    // Reads the form as it stands and sends the answers with the photos.
     async function deliver(data) {
-        const meta = makeMeta(data, new Date());
-        lastPdf = buildPdf(meta);
-        let body = JSON.stringify(makePayload(meta, lastPdf, data, true));
-        // Over the ceiling: send the PDF alone. It still has the photos inside it.
-        if (body.length > CONFIG.maxPayloadChars) body = JSON.stringify(makePayload(meta, lastPdf, data, false));
+        let body = JSON.stringify(makePayload(data, true));
+        // Over the ceiling: leave out the separate full-size photos. The smaller copies
+        // that go inside the PDF are still sent.
+        if (body.length > CONFIG.maxPayloadChars) body = JSON.stringify(makePayload(data, false));
         lastPayload = body;
-        const result = await sendLast();
-        result.pdf = lastPdf;
-        return result;
+        return sendLast();
     }
 
     window.SPCAudit = {
@@ -676,7 +356,6 @@
         showPhotoError: showPhotoError,
         deliver: deliver,
         retry: sendLast,
-        clearSaved: clearSaved,
-        lastPdf: () => lastPdf
+        clearSaved: clearSaved
     };
 })();
