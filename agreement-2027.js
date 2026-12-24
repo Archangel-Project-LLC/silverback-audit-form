@@ -206,7 +206,6 @@ function formProblem() {
     if (el('fullName').value.trim().length < 3) return 'Enter your full name.';
     if (!validEmail(el('email').value)) return 'Enter a valid email address.';
     if (!el('tickAgree').checked) return 'Tick the box to agree.';
-    if (!el('tickStart').checked) return 'Tick the box agreeing to start your programme.';
     if (!pad.hasInk()) return 'Draw your signature in the box.';
     return '';
 }
@@ -486,9 +485,8 @@ function buildPdf(record, signature) {
     doc.addPage();
     y = top;
     plain('Acceptance', 13, true, 3);
-    plain('The Client confirmed each statement below by ticking its own box:', 10, false, 2);
-    plain(`[x] ${record.tickAgreeText}`, 10, false, 2, 2);
-    plain(`[x] ${record.tickStartText}`, 10, false, 5, 2);
+    plain('The Client confirmed the statement below by ticking the box:', 10, false, 2);
+    plain(`[x] ${record.tickAgreeText}`, 10, false, 5, 2);
     plain('Signature', 10, true, 1);
     need(sigH + 4);
     doc.addImage(signature.dataUrl, 'PNG', left, y, sigW, sigH);
@@ -645,7 +643,6 @@ async function onSubmit(event) {
             programme: CONFIG.programmeNames[PROGRAMME],
             effective: CONFIG.effective,
             tickAgreeText: el('tickAgreeText').textContent.trim(),
-            tickStartText: el('tickStartText').textContent.trim(),
             ip: ip,
             device: device,
             userAgent: navigator.userAgent,
@@ -725,7 +722,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     ['fullName', 'email'].forEach(id => el(id).addEventListener('input', refreshAccept));
     el('tickAgree').addEventListener('change', refreshAccept);
-    el('tickStart').addEventListener('change', refreshAccept);
     el('sigClear').addEventListener('click', () => pad.clear());
     el('agreementForm').addEventListener('submit', onSubmit);
     el('retryBtn').addEventListener('click', async () => {
