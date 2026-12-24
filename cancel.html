@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Silverback Performance Coaching - End your coaching</title>
+    <link rel="stylesheet" href="style.css?v=9">
+    <link rel="stylesheet" href="agreement.css?v=9">
+    <link rel="stylesheet" href="agreement-2027.css?v=1">
+</head>
+<body>
+    <div class="container">
+        <p id="draftNote" class="draft-note">Draft for Tom to check. Nothing you enter here is sent.</p>
+        <form id="cancelForm" novalidate>
+            <h2>End your coaching</h2>
+            <p class="lede">Fill this in and I'll email you your finish date within 24 hours.</p>
+            <div class="form-group"><label for="cName">Full name*</label><input type="text" id="cName" autocomplete="name"></div>
+            <div class="form-group"><label for="cEmail">Email address you signed up with*</label><input type="email" id="cEmail" autocomplete="email"></div>
+            <div class="form-group" role="radiogroup" aria-labelledby="whenLabel">
+                <p id="whenLabel" style="font-weight:500;margin-bottom:10px">What would you like to do?*</p>
+                <label class="choice"><input type="radio" name="when" value="notice"><span>Give my 30 days' notice. If I send it today, the 30 days end on <strong id="noticeDate"></strong>. If my 3-month minimum ends later than that, I finish then.</span></label>
+                <label class="choice"><input type="radio" name="when" value="cooling-off"><span>Cancel now, because I signed up in the last 14 days.</span></label>
+            </div>
+            <div class="form-group"><label for="cWhy">Anything you'd like to tell me? (optional)</label><textarea id="cWhy"></textarea></div>
+            <p class="error" id="cError" role="alert" hidden></p>
+            <div class="form-navigation"><button type="submit" id="endBtn">End my coaching</button></div>
+        </form>
+        <div id="cDone" hidden><h2>Request received</h2><p id="cDoneLine"></p></div>
+    </div>
+    <script>
+        // Draft: not connected to anything yet, so it must not go on the website until it is.
+        const $ = id => document.getElementById(id);
+        const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date()).split('-').map(Number);
+        const end = new Date(Date.UTC(y, m - 1, d + 30));
+        $('noticeDate').textContent = end.toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+        $('cancelForm').addEventListener('submit', e => {
+            e.preventDefault();
+            const when = document.querySelector('input[name="when"]:checked');
+            const problem = $('cName').value.trim().length < 3 ? 'Enter your full name.'
+                : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test($('cEmail').value.trim()) ? 'Enter a valid email address.'
+                : !when ? 'Choose one of the two options.' : '';
+            $('cError').textContent = problem;
+            $('cError').hidden = !problem;
+            if (problem) return;
+            $('cancelForm').hidden = true;
+            $('cDone').hidden = false;
+            $('cDoneLine').textContent = 'Draft only: nothing was sent. The live page will say the confirmation is on its way to ' + $('cEmail').value.trim() + '.';
+        });
+    </script>
+</body>
+</html>
