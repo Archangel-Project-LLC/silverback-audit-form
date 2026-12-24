@@ -13,7 +13,9 @@
         photosRequired: true,
         // What a client may pick: JPG or PNG only, and no bigger than this before shrinking.
         // (Phones hand over HEIC shots as JPG when a page asks for JPG, so those still work.)
-        maxFileBytes: 15 * 1024 * 1024,
+        // A normal phone photo is 2 to 6 MB and a full-resolution 48 MP JPG about 7 to 10 MB,
+        // so 10 MB lets real photos through and refuses anything unusually large.
+        maxFileBytes: 10 * 1024 * 1024,
         // Photo sent as its own attachment: long edge in pixels, JPEG quality, size ceiling.
         full: { edge: 1600, quality: 0.82, maxBytes: 400 * 1024 },
         // Smaller copy placed inside the PDF.
