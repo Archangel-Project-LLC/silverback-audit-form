@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Silverback Performance Coaching - End your coaching</title>
+    <link rel="stylesheet" href="cancel.css?v=5">
+</head>
+<body>
+    <p id="draftNote" class="draft-note" hidden>Draft. Nothing you enter here is sent.</p>
+    <main>
+        <form id="cancelForm" novalidate>
+            <h1>End your coaching</h1>
+            <p class="intro">Your sign-up date gets looked up from these details, and your finish date is emailed to you.</p>
+            <div class="field"><label for="cName">Full name</label><input type="text" id="cName" autocomplete="name" aria-describedby="eName"><p class="err" id="eName" hidden>Enter your full name.</p></div>
+            <div class="field"><label for="cEmail">Email you signed up with</label><input type="email" id="cEmail" autocomplete="email" aria-describedby="eEmail"><p class="err" id="eEmail" hidden>Enter a full email address, like name@example.com.</p></div>
+            <div class="finish">
+                <p class="date">30 days' notice</p>
+                <p>If you're still in your first 3 months, you finish at the end of them. If you've paid up front, you finish what you've paid for.</p>
+                <p>If you signed up in the last 14 days, you can finish straight away.</p>
+            </div>
+            <div class="field"><label for="cWhy">Anything you'd like me to know? (optional)</label><textarea id="cWhy"></textarea></div>
+            <button type="submit" id="endBtn">End my coaching</button>
+            <p class="err" id="eSend" role="alert" hidden>That didn't send. Try again, or email tom@team-silverback.com and your notice counts from then.</p>
+            <p class="after">You can also email tom@team-silverback.com or send me a WhatsApp.</p>
+        </form>
+        <div id="cDone" tabindex="-1" hidden>
+            <h1 id="dTitle"></h1>
+            <p class="intro" id="dLine"></p>
+        </div>
+    </main>
+    <script>
+        // Zapier catch hook (workflow "SPC Cancellation: form received"). Empty = draft, nothing is sent.
+        const HOOK_URL = 'https://hooks.zapier.com/hooks/catch/11053045/naaxT9hmOo1F5i5b/';
+        const $ = id => document.getElementById(id);
+        function check(input, error, ok) {
+            $(error).hidden = ok;
+            $(input).setAttribute('aria-invalid', String(!ok));
+            return ok;
+        }
+        [['cName', 'eName'], ['cEmail', 'eEmail']].forEach(([i, e]) => $(i).addEventListener('input', () => check(i, e, true)));
+        $('draftNote').hidden = !!HOOK_URL;
+        $('cancelForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            const email = $('cEmail').value.trim();
+            const ok = [
+                ['cName', check('cName', 'eName', $('cName').value.trim().length >= 3)],
+                ['cEmail', check('cEmail', 'eEmail', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))]
+            ];
+            const wrong = ok.find(([, good]) => !good);
+            if (wrong) { $(wrong[0]).focus(); return; }
+            const btn = $('endBtn');
+            btn.disabled = true;
+            btn.textContent = 'Sending...';
+            $('eSend').hidden = true;
+            try {
+                if (HOOK_URL) {
+                    const res = await fetch(HOOK_URL, { method: 'POST', body: JSON.stringify({
+                        type: 'cancellation', fullName: $('cName').value.trim(), email: email,
+                        message: $('cWhy').value.trim(), sentAtUtc: new Date().toISOString()
+                    }) });
+                    if (!res.ok) throw new Error('Hook returned ' + res.status);
+                }
+            } catch (err) {
+                $('eSend').hidden = false;
+                btn.disabled = false;
+                btn.textContent = 'End my coaching';
+                return;
+            }
+            $('dTitle').textContent = 'Request received';
+            $('dLine').textContent = 'Your finish date is on its way to ' + email + '. If nothing has arrived within 24 hours, email tom@team-silverback.com.';
+            $('cancelForm').hidden = true;
+            $('cDone').hidden = false;
+            $('cDone').focus();
+            window.scrollTo(0, 0);
+            tellParent('spc-cancel-done');
+        });
+        // Inside the website the page sits in a frame, so tell it how tall to be.
+        function tellParent(type) {
+            if (window.top === window.self) return;
+            window.parent.postMessage({ type: type, height: document.querySelector('main').getBoundingClientRect().bottom + window.scrollY + 24 }, '*');
+        }
+        if (window.top !== window.self) new ResizeObserver(() => tellParent('spc-cancel-height')).observe(document.querySelector('main'));
+    </script>
+</body>
+</html>
