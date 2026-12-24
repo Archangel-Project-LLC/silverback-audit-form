@@ -1,0 +1,32 @@
+/* Cancellation page, in the website's own colours and typeface. */
+@font-face { font-family: Poppins; font-weight: 400; font-display: swap; src: url(vendor/poppins-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Poppins; font-weight: 600; font-display: swap; src: url(vendor/poppins-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: Poppins; font-weight: 700; font-display: swap; src: url(vendor/poppins-latin-700-normal.woff2) format("woff2"); }
+:root { --indigo: #261a6b; --green: #00402a; --yellow: #f6d21f; --line: #b9b5d3; --red: #a3122a; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+body { font: 400 16px/1.6 Poppins, sans-serif; color: var(--green); background: #fff; }
+main { max-width: 600px; margin: 0 auto; padding: 40px 24px 56px; }
+h1 { font-weight: 700; font-size: clamp(32px, 9vw, 46px); line-height: 1.12; text-transform: uppercase; color: var(--indigo); margin-bottom: 14px; }
+.intro { font-size: 18px; margin-bottom: 36px; }
+.field { margin-bottom: 26px; }
+label, legend { display: block; font-weight: 600; color: var(--indigo); margin-bottom: 4px; }
+input[type=text], input[type=email], textarea { width: 100%; font: inherit; color: #16104a; border: 0; border-bottom: 2px solid var(--line); border-radius: 0; background: none; padding: 9px 0; }
+textarea { resize: vertical; min-height: 76px; }
+input:focus, textarea:focus { outline: none; border-bottom-color: var(--indigo); box-shadow: 0 1px 0 var(--indigo); }
+[aria-invalid=true] { border-bottom-color: var(--red) !important; }
+.err { color: var(--red); font-size: 14px; margin-top: 6px; }
+fieldset { border: 0; margin: 36px 0 0; }
+.options { display: grid; grid-template-columns: 1fr 1fr; border: 2px solid var(--indigo); margin-top: 8px; }
+.options label { margin: 0; padding: 14px 12px; text-align: center; line-height: 1.35; cursor: pointer; }
+.options input { position: absolute; opacity: 0; }
+.options label:has(:checked) { background: var(--indigo); color: #fff; }
+.options label:has(:focus-visible) { outline: 3px solid var(--yellow); outline-offset: 3px; }
+.finish { background: var(--indigo); color: #fff; padding: 26px 24px 28px; margin-bottom: 36px; }
+.finish .date { font-weight: 700; font-size: clamp(24px, 7.6vw, 42px); line-height: 1.15; color: var(--yellow); margin: 2px 0 12px; }
+.finish p { font-size: 15px; }
+button { width: 100%; font: 700 17px/1 Poppins, sans-serif; color: var(--indigo); background: var(--yellow); border: 0; padding: 20px; cursor: pointer; }
+button:hover { background: #ffe14a; }
+button:focus-visible { outline: 3px solid var(--indigo); outline-offset: 3px; }
+.after { font-size: 14px; margin-top: 16px; }
+.draft-note { background: var(--green); color: #fff; font-size: 14px; text-align: center; padding: 10px 20px; }

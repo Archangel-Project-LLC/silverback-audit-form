@@ -1,11 +1,2 @@
-/* January 2027 agreement and cancellation pages. Loads after agreement.css. */
-.key-info { border: 2px solid #22c55e; border-radius: 8px; padding: 18px; margin: 24px 0; font-size: 15px; color: #1f2937; background: #fff; }
-.key-info h3 { margin: 0 0 12px; color: #111827; }
-.key-info table { width: 100%; border-collapse: collapse; margin-bottom: 14px; table-layout: fixed; }
-.key-info th, .key-info td { text-align: left; vertical-align: top; padding: 8px 6px; border-bottom: 1px solid #e5e7eb; overflow-wrap: break-word; }
-.key-info ul { margin: 0 0 12px 20px; }
-.key-info li { margin-bottom: 8px; }
+/* January 2027 agreement page. Loads after agreement.css. */
 .draft-note { background: #fef3c7; color: #78350f; padding: 10px 14px; border-radius: 6px; margin-bottom: 18px; font-weight: 600; }
-.choice { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; font-weight: normal; }
-.choice input { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 3px; accent-color: #22c55e; }
-#endBtn { background: #22c55e; color: #fff; }

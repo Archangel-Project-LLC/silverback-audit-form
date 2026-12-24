@@ -20,7 +20,7 @@ const CONFIG = {
     programmeNames: { core: 'Core', lite: 'Lite', cfs: 'CFS' }
 };
 
-// Prices shown in the key points box. Keep in step with each programme's Stripe pricing table.
+// Prices shown in Section 24 of the agreement. Keep in step with each programme's Stripe pricing table.
 const PLANS = {
     core: { monthly: 197, quarterly: 547 },
     lite: { monthly: 97 },
@@ -333,7 +333,7 @@ async function describeDevice() {
 }
 
 function agreementPlainText() {
-    return (el('agreementText').innerText + ' ' + el('keyInfo').innerText).replace(/\s+/g, ' ').trim();
+    return el('agreementText').innerText.replace(/\s+/g, ' ').trim();
 }
 
 function makeRef(date) {
@@ -479,18 +479,6 @@ function buildPdf(record, signature) {
             y += 1.4;
         }
     });
-
-    // Key points, exactly as shown above the signature
-    doc.addPage();
-    y = top;
-    plain(el('keyTitle').textContent, 13, true, 3);
-    const rows = Array.from(el('keyTable').rows).map(row => Array.from(row.cells).map(c => c.textContent));
-    rows[0].slice(1).forEach((name, i) => {
-        plain(name, 11, true, 1);
-        rows.slice(1).forEach(row => plain(`${row[0]}: ${row[i + 1]}`, 10, false, 0.6));
-        y += 3;
-    });
-    Array.from(el('keyInfo').querySelectorAll('li')).forEach(li => rich(runsOf(li, false, []), 10, 1.6, 6, true));
 
     // Acceptance block, kept together on one page
     const sigW = 70;
@@ -688,26 +676,23 @@ async function onSubmit(event) {
     }
 }
 
-/* ---------- Key points box ---------- */
+/* ---------- Section 24: plan at a glance ---------- */
 
 function fillKeyInfo() {
     const plan = PLANS[PROGRAMME];
-    const cols = [['Monthly', `£${plan.monthly} every month`, '3 months', `£${plan.monthly * 3}`]];
+    const lines = [['Monthly plan:', ` £${plan.monthly} every month, 3-month minimum. The least you’ll pay in total is £${plan.monthly * 3}.`]];
     if (plan.quarterly) {
-        cols.push(['Quarterly', `£${plan.quarterly} every 3 months (works out at £${(plan.quarterly / 3).toFixed(2)} a month)`,
-            '3 months', `£${plan.quarterly}`]);
+        lines.push(['Quarterly plan:', ` £${plan.quarterly} every 3 months (£${(plan.quarterly / 3).toFixed(2)} a month), 3-month minimum. The least you’ll pay in total is £${plan.quarterly}.`]);
     }
-    ['', 'Price', 'Minimum term', "Least you'll pay in total"].forEach((label, i) => {
-        const row = el('keyTable').insertRow();
-        [label, ...cols.map(c => c[i])].forEach((text, j) => {
-            const cell = document.createElement(i === 0 || j === 0 ? 'th' : 'td');
-            cell.textContent = text;
-            row.appendChild(cell);
-        });
+    lines.forEach(([name, text]) => {
+        const li = document.createElement('li');
+        const strong = document.createElement('strong');
+        strong.textContent = name;
+        li.append(strong, text);
+        el('planList').appendChild(li);
     });
-    el('renewLine').textContent = 'After your first 3 months, your plan renews on the same basis as you pay now' +
-        (plan.quarterly ? `: £${plan.monthly} each month if you're monthly, or £${plan.quarterly} every 3 months if you're quarterly.`
-            : `: £${plan.monthly} each month.`) + ' Your card is charged until you end it.';
+    el('renewLine').textContent = 'after your first 3 months, your plan renews automatically on the same basis as your current payment plan' +
+        (plan.quarterly ? ', monthly or quarterly,' : '') + ' and your card is charged until you end it.';
 }
 
 /* ---------- Start ---------- */

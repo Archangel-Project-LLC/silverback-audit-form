@@ -5,47 +5,71 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title>Silverback Performance Coaching - End your coaching</title>
-    <link rel="stylesheet" href="style.css?v=9">
-    <link rel="stylesheet" href="agreement.css?v=9">
-    <link rel="stylesheet" href="agreement-2027.css?v=1">
+    <link rel="stylesheet" href="cancel.css?v=3">
 </head>
 <body>
-    <div class="container">
-        <p id="draftNote" class="draft-note">Draft for Tom to check. Nothing you enter here is sent.</p>
+    <p id="draftNote" class="draft-note">Draft. Nothing you enter here is sent.</p>
+    <main>
         <form id="cancelForm" novalidate>
-            <h2>End your coaching</h2>
-            <p class="lede">Fill this in and I'll email you your finish date within 24 hours.</p>
-            <div class="form-group"><label for="cName">Full name*</label><input type="text" id="cName" autocomplete="name"></div>
-            <div class="form-group"><label for="cEmail">Email address you signed up with*</label><input type="email" id="cEmail" autocomplete="email"></div>
-            <div class="form-group" role="radiogroup" aria-labelledby="whenLabel">
-                <p id="whenLabel" style="font-weight:500;margin-bottom:10px">What would you like to do?*</p>
-                <label class="choice"><input type="radio" name="when" value="notice"><span>Give my 30 days' notice. If I send it today, the 30 days end on <strong id="noticeDate"></strong>. If my 3-month minimum ends later than that, I finish then.</span></label>
-                <label class="choice"><input type="radio" name="when" value="cooling-off"><span>Cancel now, because I signed up in the last 14 days.</span></label>
+            <h1>End your coaching</h1>
+            <p class="intro">Fill this in and you'll have your finish date confirmed by email within 24 hours.</p>
+            <div class="field"><label for="cName">Full name</label><input type="text" id="cName" autocomplete="name" aria-describedby="eName"><p class="err" id="eName" hidden>Enter your full name.</p></div>
+            <div class="field"><label for="cEmail">Email you signed up with</label><input type="email" id="cEmail" autocomplete="email" aria-describedby="eEmail"><p class="err" id="eEmail" hidden>Enter a full email address, like name@example.com.</p></div>
+            <fieldset>
+                <legend>When did you sign up?</legend>
+                <div class="options">
+                    <label><input type="radio" name="when" value="notice" checked>Over 14 days ago</label>
+                    <label><input type="radio" name="when" value="cooling-off">In the last 14 days</label>
+                </div>
+            </fieldset>
+            <div class="finish" aria-live="polite">
+                <p id="fLead"></p>
+                <p class="date" id="fDate"></p>
+                <p id="fNote"></p>
             </div>
-            <div class="form-group"><label for="cWhy">Anything you'd like to tell me? (optional)</label><textarea id="cWhy"></textarea></div>
-            <p class="error" id="cError" role="alert" hidden></p>
-            <div class="form-navigation"><button type="submit" id="endBtn">End my coaching</button></div>
+            <div class="field"><label for="cWhy">Anything you'd like me to know? (optional)</label><textarea id="cWhy"></textarea></div>
+            <button type="submit">End my coaching</button>
+            <p class="after">You can also email tom@team-silverback.com or send me a WhatsApp.</p>
         </form>
-        <div id="cDone" hidden><h2>Request received</h2><p id="cDoneLine"></p></div>
-    </div>
+        <div id="cDone" tabindex="-1" hidden>
+            <h1 id="dTitle"></h1>
+            <p class="intro" id="dLine"></p>
+        </div>
+    </main>
     <script>
         // Draft: not connected to anything yet, so it must not go on the website until it is.
         const $ = id => document.getElementById(id);
         const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date()).split('-').map(Number);
-        const end = new Date(Date.UTC(y, m - 1, d + 30));
-        $('noticeDate').textContent = end.toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+        const inDays = n => new Date(Date.UTC(y, m - 1, d + n)).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+        const choice = () => document.querySelector('input[name="when"]:checked').value;
+        function showFinish() {
+            const notice = choice() === 'notice';
+            $('fLead').textContent = notice ? "With 30 days' notice, you finish on" : 'You finish';
+            $('fDate').textContent = notice ? inDays(30) : 'Today';
+            $('fNote').textContent = notice
+                ? 'Still in your first 3 months? You finish at the end of them if that is later.'
+                : 'You pay only for the coaching delivered so far. The rest is refunded within 14 days.';
+        }
+        document.querySelectorAll('input[name="when"]').forEach(r => r.addEventListener('change', showFinish));
+        showFinish();
+        function check(input, error, ok) {
+            $(error).hidden = ok;
+            $(input).setAttribute('aria-invalid', String(!ok));
+            return ok;
+        }
+        [['cName', 'eName'], ['cEmail', 'eEmail']].forEach(([i, e]) => $(i).addEventListener('input', () => check(i, e, true)));
         $('cancelForm').addEventListener('submit', e => {
             e.preventDefault();
-            const when = document.querySelector('input[name="when"]:checked');
-            const problem = $('cName').value.trim().length < 3 ? 'Enter your full name.'
-                : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test($('cEmail').value.trim()) ? 'Enter a valid email address.'
-                : !when ? 'Choose one of the two options.' : '';
-            $('cError').textContent = problem;
-            $('cError').hidden = !problem;
-            if (problem) return;
+            const email = $('cEmail').value.trim();
+            const okName = check('cName', 'eName', $('cName').value.trim().length >= 3);
+            const okEmail = check('cEmail', 'eEmail', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email));
+            if (!okName || !okEmail) { $(okName ? 'cEmail' : 'cName').focus(); return; }
+            $('dTitle').textContent = choice() === 'notice' ? 'Notice received' : 'Cancellation received';
+            $('dLine').textContent = 'Your finish date will be confirmed at ' + email + ' within 24 hours.';
             $('cancelForm').hidden = true;
             $('cDone').hidden = false;
-            $('cDoneLine').textContent = 'Draft only: nothing was sent. The live page will say the confirmation is on its way to ' + $('cEmail').value.trim() + '.';
+            $('cDone').focus();
+            window.scrollTo(0, 0);
         });
     </script>
 </body>
