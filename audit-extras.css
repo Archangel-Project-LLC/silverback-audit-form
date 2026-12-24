@@ -1,0 +1,183 @@
+/* Photo step, sending screen and finished screen for the audit form. */
+
+[hidden] { display: none !important; }
+
+.photo-intro {
+    color: #4b5563;
+    margin-bottom: 20px;
+}
+
+.photo-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+}
+
+.photo-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.photo-frame {
+    position: relative;
+    aspect-ratio: 3 / 4;
+    border: 2px dashed #d1d5db;
+    border-radius: 8px;
+    background: #f9fafb;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.photo-slot.has-photo .photo-frame {
+    border-style: solid;
+    border-color: #22c55e;
+    background: #111827;
+}
+
+.photo-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.photo-placeholder {
+    color: #9ca3af;
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.photo-btn {
+    display: block;
+    margin: 0;
+    padding: 12px 8px;
+    border-radius: 6px;
+    background: #22c55e;
+    color: #fff;
+    font-weight: 600;
+    font-size: 15px;
+    text-align: center;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+}
+
+.photo-slot.has-photo .photo-btn {
+    background: #fff;
+    color: #374151;
+    border: 1px solid #d1d5db;
+}
+
+/* The real file input covers the button, so a tap opens the phone's photo picker. */
+.photo-btn input[type="file"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    padding: 0;
+}
+
+.photo-btn:focus-within {
+    outline: 2px solid #166534;
+    outline-offset: 2px;
+}
+
+.photo-remove {
+    background: none;
+    border: 0;
+    color: #6b7280;
+    font-size: 14px;
+    text-decoration: underline;
+    cursor: pointer;
+    padding: 2px;
+    align-self: center;
+}
+
+.photo-status {
+    font-size: 13px;
+    color: #6b7280;
+    text-align: center;
+    min-height: 18px;
+    margin: 0;
+}
+
+.photo-error {
+    margin-top: 18px;
+    padding: 10px 14px;
+    border-radius: 6px;
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+    color: #991b1b;
+    font-size: 15px;
+}
+
+.audit-panel {
+    text-align: center;
+    padding: 40px 8px;
+}
+
+.audit-panel h2 {
+    margin-bottom: 12px;
+}
+
+.audit-panel p {
+    color: #4b5563;
+    margin: 0 auto 12px;
+    max-width: 460px;
+}
+
+.audit-spinner {
+    width: 44px;
+    height: 44px;
+    margin: 24px auto 0;
+    border: 4px solid #e5e7eb;
+    border-top-color: #22c55e;
+    border-radius: 50%;
+    animation: audit-spin 0.9s linear infinite;
+}
+
+@keyframes audit-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .audit-spinner { animation-duration: 3s; }
+}
+
+.audit-retry {
+    margin: 24px auto 0;
+    max-width: 460px;
+    padding: 16px;
+    border-radius: 8px;
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+}
+
+.audit-retry button {
+    margin-top: 8px;
+    padding: 12px 22px;
+    border: 0;
+    border-radius: 6px;
+    background: #22c55e;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.audit-retry button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+@media (max-width: 520px) {
+    .photo-grid { gap: 8px; }
+    .photo-btn { font-size: 13px; padding: 11px 4px; }
+    .photo-placeholder { font-size: 13px; }
+}
