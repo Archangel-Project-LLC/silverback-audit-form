@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title>Silverback Performance Coaching - End your coaching</title>
-    <link rel="stylesheet" href="cancel.css?v=3">
+    <link rel="stylesheet" href="cancel.css?v=4">
 </head>
 <body>
     <p id="draftNote" class="draft-note">Draft. Nothing you enter here is sent.</p>
@@ -15,20 +15,15 @@
             <p class="intro">Fill this in and you'll have your finish date confirmed by email within 24 hours.</p>
             <div class="field"><label for="cName">Full name</label><input type="text" id="cName" autocomplete="name" aria-describedby="eName"><p class="err" id="eName" hidden>Enter your full name.</p></div>
             <div class="field"><label for="cEmail">Email you signed up with</label><input type="email" id="cEmail" autocomplete="email" aria-describedby="eEmail"><p class="err" id="eEmail" hidden>Enter a full email address, like name@example.com.</p></div>
-            <fieldset>
-                <legend>When did you sign up?</legend>
-                <div class="options">
-                    <label><input type="radio" name="when" value="notice" checked>Over 14 days ago</label>
-                    <label><input type="radio" name="when" value="cooling-off">In the last 14 days</label>
-                </div>
-            </fieldset>
+            <div class="field"><label for="cStart">When did you sign up?</label><input type="date" id="cStart" aria-describedby="hStart eStart"><p class="tip" id="hStart">Not sure? Leave it blank and your email will have the date.</p><p class="err" id="eStart" hidden>That date is in the future. Check it, or leave it blank.</p></div>
             <div class="finish" aria-live="polite">
                 <p id="fLead"></p>
                 <p class="date" id="fDate"></p>
                 <p id="fNote"></p>
             </div>
             <div class="field"><label for="cWhy">Anything you'd like me to know? (optional)</label><textarea id="cWhy"></textarea></div>
-            <button type="submit">End my coaching</button>
+            <button type="submit" id="endBtn">End my coaching</button>
+            <p class="err" id="eSend" role="alert" hidden>That didn't send. Try again, or email tom@team-silverback.com and your notice counts from then.</p>
             <p class="after">You can also email tom@team-silverback.com or send me a WhatsApp.</p>
         </form>
         <div id="cDone" tabindex="-1" hidden>
@@ -37,35 +32,85 @@
         </div>
     </main>
     <script>
-        // Draft: not connected to anything yet, so it must not go on the website until it is.
+        // Zapier catch hook (workflow "SPC Cancellation: form received"). Empty = draft, nothing is sent.
+        const HOOK_URL = '';
         const $ = id => document.getElementById(id);
+        const DAY = 86400000;
         const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date()).split('-').map(Number);
-        const inDays = n => new Date(Date.UTC(y, m - 1, d + n)).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
-        const choice = () => document.querySelector('input[name="when"]:checked').value;
-        function showFinish() {
-            const notice = choice() === 'notice';
-            $('fLead').textContent = notice ? "With 30 days' notice, you finish on" : 'You finish';
-            $('fDate').textContent = notice ? inDays(30) : 'Today';
-            $('fNote').textContent = notice
-                ? 'You pay only up to your finish date. Still in your first 3 months? You finish at the end of them if that is later.'
-                : 'You pay only for the coaching delivered so far. The rest is refunded within 14 days.';
+        const today = Date.UTC(y, m - 1, d);
+        const long = t => new Date(t).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+        const iso = t => new Date(t).toISOString().slice(0, 10);
+        // Same day three months on, or the last day of that month if it is shorter.
+        function threeMonthsOn(t) {
+            const s = new Date(t);
+            const last = new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + 4, 0)).getUTCDate();
+            return Date.UTC(s.getUTCFullYear(), s.getUTCMonth() + 3, Math.min(s.getUTCDate(), last));
         }
-        document.querySelectorAll('input[name="when"]').forEach(r => r.addEventListener('change', showFinish));
-        showFinish();
+        const started = () => $('cStart').value ? Date.parse($('cStart').value + 'T00:00:00Z') : null;
+        const coolingOff = () => { const s = started(); return s !== null && s <= today && today <= s + 14 * DAY; };
+        function showFinish() {
+            const s = started();
+            const notice = today + 30 * DAY;
+            let lead = "With 30 days' notice, you finish on", date = long(notice);
+            let note = 'You pay only up to that date. If you are still in your first 3 months, you finish at the end of them.';
+            if (coolingOff()) {
+                lead = 'You signed up in the last 14 days, so you finish';
+                date = 'Today';
+                note = 'You pay only for the coaching delivered so far. The rest is refunded within 14 days.';
+            } else if (s !== null && s <= today) {
+                const minimum = threeMonthsOn(s);
+                note = 'You pay only up to that date.';
+                if (minimum > notice) {
+                    lead = 'Your 3-month minimum ends on';
+                    date = long(minimum);
+                    note = 'That is your finish date. You pay only up to then.';
+                }
+            }
+            $('fLead').textContent = lead;
+            $('fDate').textContent = date;
+            $('fNote').textContent = note;
+        }
+        $('cStart').max = iso(today);
         function check(input, error, ok) {
             $(error).hidden = ok;
             $(input).setAttribute('aria-invalid', String(!ok));
             return ok;
         }
+        $('cStart').addEventListener('input', () => { check('cStart', 'eStart', true); showFinish(); });
+        showFinish();
         [['cName', 'eName'], ['cEmail', 'eEmail']].forEach(([i, e]) => $(i).addEventListener('input', () => check(i, e, true)));
-        $('cancelForm').addEventListener('submit', e => {
+        $('draftNote').hidden = !!HOOK_URL;
+        $('cancelForm').addEventListener('submit', async e => {
             e.preventDefault();
             const email = $('cEmail').value.trim();
-            const okName = check('cName', 'eName', $('cName').value.trim().length >= 3);
-            const okEmail = check('cEmail', 'eEmail', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email));
-            if (!okName || !okEmail) { $(okName ? 'cEmail' : 'cName').focus(); return; }
-            $('dTitle').textContent = choice() === 'notice' ? 'Notice received' : 'Cancellation received';
-            $('dLine').textContent = 'Your finish date will be confirmed at ' + email + ' within 24 hours.';
+            const ok = [
+                ['cName', check('cName', 'eName', $('cName').value.trim().length >= 3)],
+                ['cEmail', check('cEmail', 'eEmail', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))],
+                ['cStart', check('cStart', 'eStart', started() === null || started() <= today)]
+            ];
+            const wrong = ok.find(([, good]) => !good);
+            if (wrong) { $(wrong[0]).focus(); return; }
+            const btn = $('endBtn');
+            btn.disabled = true;
+            btn.textContent = 'Sending...';
+            $('eSend').hidden = true;
+            const early = coolingOff();
+            try {
+                if (HOOK_URL) {
+                    const res = await fetch(HOOK_URL, { method: 'POST', body: JSON.stringify({
+                        type: 'cancellation', fullName: $('cName').value.trim(), email: email, startDate: $('cStart').value,
+                        choice: early ? 'cooling-off' : 'notice', message: $('cWhy').value.trim(), sentAtUtc: new Date().toISOString()
+                    }) });
+                    if (!res.ok) throw new Error('Hook returned ' + res.status);
+                }
+            } catch (err) {
+                $('eSend').hidden = false;
+                btn.disabled = false;
+                btn.textContent = 'End my coaching';
+                return;
+            }
+            $('dTitle').textContent = early ? 'Cancellation received' : 'Notice received';
+            $('dLine').textContent = 'Check ' + email + ' for your confirmation. If it has not arrived within 24 hours, email tom@team-silverback.com.';
             $('cancelForm').hidden = true;
             $('cDone').hidden = false;
             $('cDone').focus();
