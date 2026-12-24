@@ -47,7 +47,7 @@
             $('fLead').textContent = notice ? "With 30 days' notice, you finish on" : 'You finish';
             $('fDate').textContent = notice ? inDays(30) : 'Today';
             $('fNote').textContent = notice
-                ? 'Still in your first 3 months? You finish at the end of them if that is later.'
+                ? 'You pay only up to your finish date. Still in your first 3 months? You finish at the end of them if that is later.'
                 : 'You pay only for the coaching delivered so far. The rest is refunded within 14 days.';
         }
         document.querySelectorAll('input[name="when"]').forEach(r => r.addEventListener('change', showFinish));
