@@ -361,6 +361,33 @@ function runsOf(node, bold, out) {
     return out;
 }
 
+/* The agreement exactly as shown on this page, as plain data: headings, paragraphs and
+   list items with their bold parts. The workflow that emails the signed copy builds the
+   PDF from this, and only after checking it matches the approved text. */
+function agreementBlocks() {
+    const tidy = runs => {
+        const out = [];
+        runs.forEach(run => {
+            const last = out[out.length - 1];
+            if (last && last.b === (run.bold ? 1 : 0)) last.t += run.text;
+            else out.push({ t: run.text, b: run.bold ? 1 : 0 });
+        });
+        return out;
+    };
+    const blocks = [];
+    Array.from(el('agreementText').children).forEach(node => {
+        if (node.classList.contains('end-marker')) return;
+        if (node.tagName === 'H4') {
+            blocks.push({ k: node.classList.contains('major') ? 'H' : 'h', t: node.textContent });
+        } else if (node.tagName === 'P') {
+            blocks.push({ k: 'p', r: tidy(runsOf(node, false, [])) });
+        } else if (node.tagName === 'UL') {
+            blocks.push({ k: 'ul', i: Array.from(node.children).map(li => tidy(runsOf(li, false, []))) });
+        }
+    });
+    return blocks;
+}
+
 function buildPdf(record, signature) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
@@ -644,6 +671,7 @@ async function onSubmit(event) {
         const pdf = buildPdf(record, signature);
         record.pdfPages = pdf.pages;
         record.signaturePng = signature.dataUrl;
+        record.agreementBlocks = JSON.stringify(agreementBlocks());
         record.pdfBase64 = pdf.base64;
         lastRecord = { record: record, pdf: pdf };
 
