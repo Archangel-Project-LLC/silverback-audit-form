@@ -20,7 +20,7 @@ const CONFIG = {
     programmeNames: { core: 'Core', lite: 'Lite', cfs: 'CFS' }
 };
 
-// Prices shown in Section 24 of the agreement. Keep in step with each programme's Stripe pricing table.
+// Prices shown in "Your Plan at a Glance" in the agreement. Keep in step with each programme's Stripe pricing table.
 const PLANS = {
     core: { monthly: 197, quarterly: 547 },
     lite: { monthly: 97 },
@@ -673,7 +673,7 @@ async function onSubmit(event) {
     }
 }
 
-/* ---------- Section 24: plan at a glance ---------- */
+/* ---------- Your Plan at a Glance ---------- */
 
 function fillKeyInfo() {
     const plan = PLANS[PROGRAMME];
