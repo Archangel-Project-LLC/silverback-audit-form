@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="cancel.css?v=5">
 </head>
 <body>
-    <p id="draftNote" class="draft-note">Draft. Nothing you enter here is sent.</p>
+    <p id="draftNote" class="draft-note" hidden>Draft. Nothing you enter here is sent.</p>
     <main>
         <form id="cancelForm" novalidate>
             <h1>End your coaching</h1>
@@ -32,7 +32,7 @@
     </main>
     <script>
         // Zapier catch hook (workflow "SPC Cancellation: form received"). Empty = draft, nothing is sent.
-        const HOOK_URL = '';
+        const HOOK_URL = 'https://hooks.zapier.com/hooks/catch/11053045/naaxT9hmOo1F5i5b/';
         const $ = id => document.getElementById(id);
         function check(input, error, ok) {
             $(error).hidden = ok;
@@ -74,7 +74,14 @@
             $('cDone').hidden = false;
             $('cDone').focus();
             window.scrollTo(0, 0);
+            tellParent('spc-cancel-done');
         });
+        // Inside the website the page sits in a frame, so tell it how tall to be.
+        function tellParent(type) {
+            if (window.top === window.self) return;
+            window.parent.postMessage({ type: type, height: document.querySelector('main').getBoundingClientRect().bottom + window.scrollY + 24 }, '*');
+        }
+        if (window.top !== window.self) new ResizeObserver(() => tellParent('spc-cancel-height')).observe(document.querySelector('main'));
     </script>
 </body>
 </html>

@@ -5,11 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Silverback Performance Coaching - Client Audit</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="audit-extras.css?v=2">
 </head>
 <body>
     <div class="container">
         <!-- Progress Bar -->
-        <div class="progress-container">
+        <div class="progress-container" id="progressBar">
             <div class="progress-step active" data-step="1">
                 <div class="step-number">1</div>
                 <div class="step-label">Locale</div>
@@ -100,8 +101,7 @@
 
                 <!-- FEMALE SECTION - NOW INSIDE STEP 1 -->
                 <div id="femaleSection" style="display: none;">
-                    <h3 style="margin-top: 32px; margin-bottom: 16px;">Ladies</h3>
-                    <p style="color: #6b7280; margin-bottom: 16px;">(Gentlemen, you can skip this section)</p>
+                    <h3 style="margin-top: 32px; margin-bottom: 16px;">Cycle and Hormonal Health</h3>
 
                     <div class="form-group">
                         <label>Are you currently pregnant, or have you given birth within the last 8 weeks?</label>
@@ -177,20 +177,41 @@
                 </div>
             </div>
 
-          <!-- STEP 2: PHOTOS -->
-<div class="form-step" data-step="2">
-    <h2>Starting Photos</h2>
-    <div style="background: #f0fdf4; border: 1px solid #22c55e; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
-        <p style="color: #166534; margin: 0; font-weight: 500;">📸 Photo Upload</p>
-        <p style="color: #166534; margin: 8px 0 0 0;">After you complete this form, we'll send you a link to upload your progress photos securely. Please have the following ready:</p>
-        <ul style="color: #166534; margin: 8px 0 0 0; padding-left: 20px;">
-            <li>Front view photo</li>
-            <li>Side view photo</li>
-            <li>Back view photo</li>
-        </ul>
-    </div>
-    <p style="color: #6b7280;">Click Next to continue.</p>
-</div>
+     <!-- STEP 2: PHOTOS -->
+            <div class="form-step" data-step="2">
+                <h2>Starting Photos</h2>
+                <p class="photo-intro">Add your three starting photos: front, side and back. Stand relaxed in good light with your whole body in the frame. You can take them now or pick them from your phone. JPG or PNG, up to 10 MB each.</p>
+                <div class="photo-grid">
+                    <div class="photo-slot" data-slot="front">
+                        <div class="photo-frame">
+                            <img alt="" hidden>
+                            <span class="photo-placeholder">Front</span>
+                        </div>
+                        <label class="photo-btn"><input type="file" accept="image/jpeg,image/png" aria-label="Front photo"><span>Add front photo</span></label>
+                        <button type="button" class="photo-remove" hidden>Remove</button>
+                        <p class="photo-status" role="status"></p>
+                    </div>
+                    <div class="photo-slot" data-slot="side">
+                        <div class="photo-frame">
+                            <img alt="" hidden>
+                            <span class="photo-placeholder">Side</span>
+                        </div>
+                        <label class="photo-btn"><input type="file" accept="image/jpeg,image/png" aria-label="Side photo"><span>Add side photo</span></label>
+                        <button type="button" class="photo-remove" hidden>Remove</button>
+                        <p class="photo-status" role="status"></p>
+                    </div>
+                    <div class="photo-slot" data-slot="back">
+                        <div class="photo-frame">
+                            <img alt="" hidden>
+                            <span class="photo-placeholder">Back</span>
+                        </div>
+                        <label class="photo-btn"><input type="file" accept="image/jpeg,image/png" aria-label="Back photo"><span>Add back photo</span></label>
+                        <button type="button" class="photo-remove" hidden>Remove</button>
+                        <p class="photo-status" role="status"></p>
+                    </div>
+                </div>
+                <p id="photoError" class="photo-error" role="alert" hidden></p>
+            </div>
             <!-- STEP 3: MEASUREMENTS -->
             <div class="form-step" data-step="3">
                 <h2>Measurements</h2>
@@ -1685,8 +1706,24 @@
             </div>
 
         </form>
+
+        <div id="sendingView" class="audit-panel" role="status" hidden>
+            <h2>Sending your audit</h2>
+            <p>This can take up to a minute on a slow connection. Please keep this page open.</p>
+            <div class="audit-spinner" aria-hidden="true"></div>
+        </div>
+
+        <div id="doneView" class="audit-panel" hidden>
+            <h2>Audit received</h2>
+            <p id="doneLine">Thank you. Your audit is in.</p>
+            <div id="photoRetry" class="audit-retry" hidden>
+                <p>Your answers are saved, but your photos did not upload.</p>
+                <button type="button" id="retryBtn">Try again</button>
+                <p id="retryHint" style="margin-top:12px;font-size:14px;" hidden>Still not working. Please send your three photos to Tom directly and he will add them.</p>
+            </div>
+        </div>
         <!-- Navigation Buttons -->
-        <div class="form-navigation">
+        <div class="form-navigation" id="formNav">
             <button type="button" id="prevBtn" onclick="changeStep(-1)" style="display: none;">Previous</button>
             <button type="button" id="nextBtn" onclick="changeStep(1)">Next</button>
         </div>
@@ -1698,6 +1735,7 @@
         <p style="margin: 4px 0 0 0; font-size: 12px;">© 2025 Archangel Project LLC. All rights reserved.</p>
     </div>
 
-    <script src="script.js"></script>
+    <script src="audit-extras.js?v=4"></script>
+    <script src="script.js?v=5"></script>
 </body>
 </html>
