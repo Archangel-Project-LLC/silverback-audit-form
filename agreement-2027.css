@@ -1,2 +1,4 @@
 /* January 2027 agreement page. Loads after agreement.css. */
 .draft-note { background: #fef3c7; color: #78350f; padding: 10px 14px; border-radius: 6px; margin-bottom: 18px; font-weight: 600; }
+
+.start-label { font-weight: 600; margin: 0 0 10px; }

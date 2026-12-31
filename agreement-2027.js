@@ -205,7 +205,8 @@ function formProblem() {
     if (!unlocked) return 'Read to the end of the agreement first.';
     if (el('fullName').value.trim().length < 3) return 'Enter your full name.';
     if (!validEmail(el('email').value)) return 'Enter a valid email address.';
-    if (!el('tickAgree').checked) return 'Tick the box to agree.';
+    if (!el('tickAgree').checked) return 'Tick the box to agree to the terms.';
+    if (!el('startNow').checked && !el('startLater').checked) return 'Choose when you would like to start.';
     if (!pad.hasInk()) return 'Draw your signature in the box.';
     return '';
 }
@@ -335,6 +336,16 @@ function agreementPlainText() {
     return el('agreementText').innerText.replace(/\s+/g, ' ').trim();
 }
 
+/* What the client read, in order. The Key Points box sits inside the agreement; its contents are read as part of it. */
+function documentNodes() {
+    const out = [];
+    Array.from(el('agreementText').children).forEach(node => {
+        if (node.id === 'keyBox') out.push(...Array.from(node.children));
+        else out.push(node);
+    });
+    return out;
+}
+
 function makeRef(date) {
     const stamp = date.toISOString().slice(0, 10).replace(/-/g, '');
     const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -385,7 +396,7 @@ function agreementBlocks() {
         return out;
     };
     const blocks = [];
-    Array.from(el('agreementText').children).forEach(node => {
+    documentNodes().forEach(node => {
         if (node.classList.contains('end-marker')) return;
         if (node.tagName === 'H4') {
             blocks.push({ k: node.classList.contains('major') ? 'H' : 'h', t: node.textContent });
@@ -491,7 +502,7 @@ function buildPdf(record, signature) {
     plain(`Reference: ${record.clientRef}`, 10, false, 5);
 
     // Body, straight from what the client read on screen
-    Array.from(el('agreementText').children).forEach(node => {
+    documentNodes().forEach(node => {
         if (node.classList.contains('end-marker')) return;
         if (node.tagName === 'H4') {
             const major = node.classList.contains('major');
@@ -512,8 +523,9 @@ function buildPdf(record, signature) {
     doc.addPage();
     y = top;
     plain('Acceptance', 13, true, 3);
-    plain('The Client confirmed the statement below by ticking the box:', 10, false, 2);
-    plain(`[x] ${record.tickAgreeText}`, 10, false, 5, 2);
+    plain('The Client ticked the box and chose when to start:', 10, false, 2);
+    plain(`[x] ${record.tickAgreeText}`, 10, false, 2, 2);
+    plain(`Start choice: ${record.startChoiceText}`, 10, false, 5, 2);
     plain('Signature', 10, true, 1);
     need(sigH + 4);
     doc.addImage(signature.dataUrl, 'PNG', left, y, sigW, sigH);
@@ -670,6 +682,8 @@ async function onSubmit(event) {
             programme: CONFIG.programmeNames[PROGRAMME],
             effective: CONFIG.effective,
             tickAgreeText: el('tickAgreeText').textContent.trim(),
+            startChoiceText: el(el('startNow').checked ? 'startNowText' : 'startLaterText').textContent.trim(),
+            startEarly: el('startNow').checked,
             ip: ip,
             device: device,
             userAgent: navigator.userAgent,
@@ -750,6 +764,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     ['fullName', 'email'].forEach(id => el(id).addEventListener('input', refreshAccept));
     el('tickAgree').addEventListener('change', refreshAccept);
+    ['startNow', 'startLater'].forEach(id => el(id).addEventListener('change', refreshAccept));
     el('sigClear').addEventListener('click', () => pad.clear());
     el('agreementForm').addEventListener('submit', onSubmit);
     el('retryBtn').addEventListener('click', async () => {
