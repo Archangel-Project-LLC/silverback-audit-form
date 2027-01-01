@@ -4,7 +4,7 @@
 const CONFIG = {
     // Draft switch. While true, nothing is sent and the page says it is a draft.
     // To go live on 1 January 2027: set to false once the business address and /cancel page are in.
-    draft: true,
+    draft: false,
     version: '2.3',
     effective: '1 January 2027',
     // Zapier catch hook (workflow "SPC Sign-up: agreement signed") that emails the signed
